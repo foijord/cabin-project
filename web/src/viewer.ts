@@ -5,6 +5,8 @@ import {
   BOUNDARY_CLEARANCE_M,
   BOUNDARY_SAMPLE_M,
   densifyClosedRing,
+  drapeTriangles,
+  type FlatTriangle,
 } from "./drape";
 import { buildPhotoModels } from "./photoBuildings";
 import {
@@ -43,13 +45,15 @@ interface Marker {
 
 const CLAY = new THREE.Color("#cbbfaa");
 
+/** Metres the parcel fill is lifted above the terrain surface. */
+const PARCEL_FILL_LIFT_M = 0.2;
+
 export function createViewer(canvas: HTMLCanvasElement, sceneData: Scene, grid: Float32Array): Viewer {
   const width = sceneData.terrain.width;
   const height = sceneData.terrain.height;
   const cell = sceneData.terrain.cellSizeM || 1;
   const span = Math.max((width - 1) * cell, (height - 1) * cell);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0xc5d5da, 1);
 
@@ -369,21 +373,27 @@ function buildParcelFill(
   height: number,
   cellSize: number,
 ): THREE.Mesh {
-  const ring = openRing(densifyClosedRing(polygons[0]?.exterior ?? [], BOUNDARY_SAMPLE_M));
-  const shape = new THREE.Shape();
-  if (ring.length) {
-    shape.moveTo(ring[0][0], ring[0][1]);
-    for (const [x, z] of ring.slice(1)) shape.lineTo(x, z);
+  const flat: FlatTriangle[] = [];
+  for (const polygon of polygons) {
+    const toPoints = (ring: number[][]) => openRing(ring).map(([x, z]) => new THREE.Vector2(x, z));
+    const contour = toPoints(polygon.exterior);
+    const holes = polygon.holes.map(toPoints);
+    const points = [contour, ...holes].flat();
+    for (const corners of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+      flat.push(corners.map((index) => [points[index].x, points[index].y]) as FlatTriangle);
+    }
   }
-  const geometry = new THREE.ShapeGeometry(shape);
-  // Shape Y is metres north. rotateX(-90°) maps that to world Z = -north.
-  geometry.rotateX(-Math.PI / 2);
-  const position = geometry.getAttribute("position") as THREE.BufferAttribute;
-  const base = new Float32Array(position.count);
-  for (let index = 0; index < position.count; index += 1) {
-    base[index] = sampleSurface(grid, width, height, position.getX(index), -position.getZ(index), cellSize);
-    position.setY(index, base[index] + 0.2);
+  const draped = drapeTriangles(flat, grid, width, height, cellSize);
+  const positions = new Float32Array(draped.length);
+  const base = new Float32Array(draped.length / 3);
+  for (let index = 0; index < base.length; index += 1) {
+    base[index] = draped[index * 3 + 1];
+    positions[index * 3] = draped[index * 3];
+    positions[index * 3 + 1] = base[index] + PARCEL_FILL_LIFT_M;
+    positions[index * 3 + 2] = worldZFromNorth(draped[index * 3 + 2]);
   }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   const material = new THREE.MeshBasicMaterial({
     color: 0xe39a4a,
     transparent: true,
@@ -397,7 +407,7 @@ function buildParcelFill(
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.userData.baseY = base;
-  mesh.userData.lift = 0.2;
+  mesh.userData.lift = PARCEL_FILL_LIFT_M;
   mesh.renderOrder = 2;
   return mesh;
 }
@@ -472,9 +482,9 @@ function addNorthMarker(
     context.textBaseline = "middle";
     context.fillText("N", 64, 70);
   }
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }),
-  );
+  const label = new THREE.CanvasTexture(canvas);
+  label.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: label, transparent: true }));
   sprite.position.set(0, 6, -8);
   sprite.scale.set(8, 8, 1);
   group.add(sprite);

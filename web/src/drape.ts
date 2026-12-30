@@ -91,6 +91,89 @@ export function densifyClosedRing(ring: number[][], spacing: number): number[][]
   return out;
 }
 
+export type FlatPoint = [number, number];
+export type FlatTriangle = [FlatPoint, FlatPoint, FlatPoint];
+
+/** Keep the part of a convex polygon on the left of the directed line a → b. */
+function clipLeft(polygon: FlatPoint[], a: FlatPoint, b: FlatPoint): FlatPoint[] {
+  const side = (p: FlatPoint) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const out: FlatPoint[] = [];
+  for (let index = 0; index < polygon.length; index += 1) {
+    const p = polygon[index];
+    const q = polygon[(index + 1) % polygon.length];
+    const sp = side(p);
+    const sq = side(q);
+    if (sp >= 0) out.push(p);
+    if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
+      const t = sp / (sp - sq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Lay flat triangles on the terrain by cutting them along the terrain mesh's own
+ * triangles, so the result lies in the drawn surface instead of bridging it.
+ * Input points are [east, north]. Output is x, terrain height, z per vertex, three
+ * vertices per triangle. Sea-coded cells are at 0, as they are in the terrain mesh.
+ */
+export function drapeTriangles(
+  triangles: FlatTriangle[],
+  grid: Float32Array,
+  width: number,
+  height: number,
+  cellSize = 1,
+): number[] {
+  const out: number[] = [];
+  const at = (col: number, row: number) => {
+    const value = grid[row * width + col];
+    return Number.isFinite(value) ? value : 0;
+  };
+  const clampTo = (value: number, max: number) => Math.min(max, Math.max(0, value));
+  for (const [a, b, c] of triangles) {
+    const turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if (turn === 0) continue;
+    const [p0, p1, p2] = turn > 0 ? [a, b, c] : [a, c, b];
+    const xs = [a[0], b[0], c[0]];
+    const zs = [a[1], b[1], c[1]];
+    const col0 = clampTo(Math.floor(Math.min(...xs) / cellSize), width - 1);
+    const col1 = clampTo(Math.ceil(Math.max(...xs) / cellSize), width - 1);
+    const row0 = clampTo(Math.floor(height - 1 - Math.max(...zs) / cellSize), height - 1);
+    const row1 = clampTo(Math.ceil(height - 1 - Math.min(...zs) / cellSize), height - 1);
+    for (let row = row0; row < row1; row += 1) {
+      for (let col = col0; col < col1; col += 1) {
+        const west = col * cellSize;
+        const east = west + cellSize;
+        const north = (height - 1 - row) * cellSize;
+        const south = north - cellSize;
+        const nw = at(col, row);
+        const ne = at(col + 1, row);
+        const sw = at(col, row + 1);
+        const se = at(col + 1, row + 1);
+        // The same north-west to south-east diagonal as buildTerrain. Each half is a plane.
+        const halves: Array<{ corners: FlatPoint[]; perEast: number; perSouth: number }> = [
+          { corners: [[west, north], [east, south], [east, north]], perEast: ne - nw, perSouth: se - ne },
+          { corners: [[west, north], [west, south], [east, south]], perEast: se - sw, perSouth: sw - nw },
+        ];
+        for (const half of halves) {
+          let piece = clipLeft(half.corners, p0, p1);
+          if (piece.length > 2) piece = clipLeft(piece, p1, p2);
+          if (piece.length > 2) piece = clipLeft(piece, p2, p0);
+          for (let index = 1; index + 1 < piece.length; index += 1) {
+            for (const [x, z] of [piece[0], piece[index], piece[index + 1]]) {
+              const elevation =
+                nw + (half.perEast * (x - west)) / cellSize + (half.perSouth * (north - z)) / cellSize;
+              out.push(x, elevation, z);
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export function drapeBoundary(
   ring: number[][],
   terrainAt: (x: number, z: number) => number,

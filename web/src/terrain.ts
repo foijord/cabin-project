@@ -85,6 +85,7 @@ export function buildTerrain(grid: Float32Array, scene: Scene): TerrainBundle {
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const baseY = new Float32Array(count);
+  const tint = new THREE.Color();
 
   for (let row = 0; row < height; row += 1) {
     for (let col = 0; col < width; col += 1) {
@@ -99,9 +100,14 @@ export function buildTerrain(grid: Float32Array, scene: Scene): TerrainBundle {
       positions[index * 3 + 2] = worldZFromNorth((height - 1 - row) * cell);
       const rgb = water ? WATER : landRgb(y);
       const shade = water ? 1 : shadeAt(grid, width, height, col, row, y, cell);
-      colors[index * 3] = (rgb[0] / 255) * shade;
-      colors[index * 3 + 1] = (rgb[1] / 255) * shade;
-      colors[index * 3 + 2] = (rgb[2] / 255) * shade;
+      // The palette is sRGB. Vertex colours reach the shader unconverted, so convert them here.
+      tint.setRGB(
+        (rgb[0] / 255) * shade,
+        (rgb[1] / 255) * shade,
+        (rgb[2] / 255) * shade,
+        THREE.SRGBColorSpace,
+      );
+      tint.toArray(colors, index * 3);
     }
   }
 
