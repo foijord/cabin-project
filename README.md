@@ -6,6 +6,8 @@ This is a planning picture for a family project. It is not a survey, not a const
 
 The grey cabin, the red annex on the rock, and the smaller water-side outbuilding are photo models. Their outlines follow OpenStreetMap ways that carry the same Matrikkelen building numbers, and they sit on the Søgne 2013 terrain. Wall heights, roof shapes and colours are estimates. The water-side building is a guess for the boathouse: the register does not call it a naust, and the neighbour’s registered boathouse is not used. Details, imagery dates and the elevation samples are in [docs/BUILDINGS.md](docs/BUILDINGS.md).
 
+A more exact model of the buildings, measured from drone photos, is in [blender/](blender/README.md) with pictures. The web viewer does not use it yet.
+
 ## What the model uses
 
 | Layer | Source | What it is |
