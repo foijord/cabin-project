@@ -333,6 +333,7 @@ class Cabin(Builder):
             a = x0 + 0.08 if inner else x1 - 0.50
             self.soft("pillow", a, t0 + 0.12, a + 0.42, t1 - 0.12, LOFT["floor"] + 0.13, LOFT["floor"] + 0.24, "linen", 0.05)
         if self.cut is None:  # the hall, the corridor and the bathroom get little daylight, so their lamps are on
+            self.box("hems lamp", -0.025, LOFT["lamp"][0], 0.025, LOFT["lamp"][1], lining(0) - 0.034, lining(0) - 0.014, "lamp")
             for x, t in PLAN["ceiling_lamps"]:
                 self.pipe("ceiling lamp", x, t, CEILING - 0.05, CEILING, 0.17, "lamp", 24)
         x0, foot, x1, top = PLAN["ladder"]

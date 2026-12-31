@@ -224,6 +224,17 @@ async function start() {
     const ground = Math.max(below(here().earth, from), below(here().built, from));
     return ground > -Infinity ? Math.max(ground, 0.2) + 1.65 : null;
   };
+  /** Whether there is a house under this place, counted with a little more than its walls. */
+  const overHouse = (p: THREE.Vector3) => {
+    const [x, t] = within(cabin, p);
+    if (stage === "new") return Math.abs(x) < cabin.half + 0.7 && t > -0.7 && t < cabin.long + 0.7;
+    return stage === "today" && below(here().built, p.clone().setZ(12)) > model.today.floor + 1.6;
+  };
+  /** Whether this is the outside of its roof. */
+  const isRoof = (p: THREE.Vector3) => {
+    const [x, , h] = within(cabin, p);
+    return overHouse(p) && (stage === "new" ? h > cabin.ridge - cabin.slope * Math.abs(x) - 0.15 : p.z > model.today.floor + 1.6);
+  };
   mover.floor = standing;
   mover.free = (from, step) => {
     for (let tries = 0; tries < 2; tries++) {
@@ -584,9 +595,20 @@ async function start() {
       // down on your feet, a few steps in front of the point you were circling around
       const aim = mover.pivot;
       const back = mover.eye.clone().sub(aim).setZ(0);
-      const spot = aim.clone().addScaledVector(back.clone().normalize(), Math.min(2.5, back.length()));
-      spot.z = inCabin(aim) || inStore(aim) ? aim.z + 0.5 : Math.max(aim.z, mover.ground(spot.x, spot.y)) + 0.8;
+      const way = back.lengthSq() > 0.01 ? back.clone().normalize() : new THREE.Vector3(-cabin.inland[0], -cabin.inland[1], 0);
+      const spot = new THREE.Vector3();
+      const put = (far: number) => {
+        spot.copy(aim).addScaledVector(way, far);
+        spot.z = inCabin(aim) || inStore(aim) ? aim.z + 0.5 : Math.max(aim.z, mover.ground(spot.x, spot.y)) + 0.8;
+      };
+      let far = Math.min(2.5, back.length());
+      put(far);
       close();
+      // from a point on a roof you come down outside the house, on the side you see it from
+      if (isRoof(aim)) {
+        while (far < 25 && overHouse(spot)) put((far += 0.25));
+        put(far + 1.2);
+      }
       mover.step(spot.setZ(standing(spot) ?? mover.ground(spot.x, spot.y) + 1.65));
     }
     tell();
