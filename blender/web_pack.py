@@ -4,6 +4,7 @@ uv run --no-project --with pillow --with numpy python blender/web_pack.py RAW_DI
 
 Pictures hold light, squeezed so that both a dark room and a sunny lawn fit in 8 bits: see squeeze().
 """
+import hashlib
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -224,7 +225,17 @@ if (RAW / "trees.npz").exists():
     light = 0.60 - 0.25 * crowd
     model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[round(float(v), 2) for v in (*row, bright)] for row, bright in zip(stand, light)]}
 (OUT / "shapes.bin").write_bytes(pack.data)
-model["files"] = {file.name: file.stat().st_size for file in sorted(OUT.iterdir()) if file.suffix in (".bin", ".webp")}  # for the progress bar
+# Every file is named after what is in it. A browser keeps files for a while, and would else put the pictures of one version on the shapes of another.
+model["files"] = {}  # the name the page asks for: the name of the file, and its size for the progress bar
+for file in sorted(OUT.iterdir()):
+    if file.suffix in (".bin", ".webp"):
+        if file.name.count(".") == 1:
+            marked = OUT / f"{file.stem}.{hashlib.sha256(file.read_bytes()).hexdigest()[:10]}{file.suffix}"
+            model["files"][file.name] = [marked.name, file.stat().st_size]
+            file.replace(marked)
+for file in OUT.iterdir():
+    if file.suffix in (".bin", ".webp") and file.name not in {name for name, _ in model["files"].values()}:
+        file.unlink()  # from an earlier version
 (OUT / "model.json").write_text(json.dumps(model, separators=(",", ":")))
 print(f"shapes {len(pack.data) / 1e6:.2f} MB, list {(OUT / 'model.json').stat().st_size / 1e3:.0f} kB")
 for name, item in pack.items.items():

@@ -5,6 +5,24 @@
     <title>The new cabin</title>
     <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to turn, pinch or scroll to zoom, double-tap a point to circle around it, switch on Walk to go on foot, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the path and the steps on the east side, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      // A browser keeps this page for a while. If its program is gone because there is a newer version, get the page again, once.
+      addEventListener(
+        "error",
+        (e) => {
+          if (!/^(SCRIPT|LINK)$/.test(e.target.tagName)) return;
+          if (!sessionStorage.again) {
+            sessionStorage.again = 1;
+            location.reload();
+          } else if (e.target.tagName === "SCRIPT") {
+            document.getElementById("loading").hidden = true;
+            document.getElementById("problem").hidden = false;
+            document.getElementById("problem-text").textContent = "A newer version is on its way. Reload the page in a minute.";
+          }
+        },
+        true,
+      );
+    </script>
     <link rel="stylesheet" href="/src/cabin/style.css" />
   </head>
   <body>

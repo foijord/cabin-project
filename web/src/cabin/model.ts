@@ -25,7 +25,8 @@ export interface Room {
 }
 export interface Model {
   gain: Record<string, number>;
-  files: Record<string, number>;
+  /** What the page calls a file: the name it has, which changes with what is in it, and its size. */
+  files: Record<string, [name: string, size: number]>;
   shapes: Record<string, Shape>;
   cabin: Axes & { deck: number; half: number; long: number; wall: number; loft: { from: number; floor: number }; slope: number; ridge: number; ceiling: number; rooms: Room[]; light?: number[] };
   storage: Axes & { walls: [number, number, number, number]; wall: number; height: number };
@@ -47,14 +48,15 @@ export class Store {
   constructor(private progress: (share: number) => void) {}
 
   async open(first: string[]) {
-    this.model = await (await this.ask("model.json")).json();
-    const size = (name: string) => this.model.files[name] ?? 0;
+    this.model = await (await this.ask("model.json", "no-cache")).json(); // always asked for again, so that it names the files of the newest version
+    const size = (name: string) => this.model.files[name][1];
     this.want = [...first.map((n) => `${n}.webp`), "shapes.bin"].reduce((sum, name) => sum + size(name), 0);
     this.shapes = await this.bytes("shapes.bin");
   }
 
-  private async ask(name: string) {
-    const answer = await fetch(new URL(name, folder));
+  private async ask(name: string, cache: RequestCache = "default") {
+    const answer = await fetch(new URL(name, folder), { cache });
+    if (answer.status === 404 && this.model) throw new Error("There is a newer version of the model. Reload the page to see it.");
     if (!answer.ok) throw new Error(`${name} could not be fetched (${answer.status})`);
     return answer;
   }
@@ -74,7 +76,7 @@ export class Store {
   }
 
   private async download(name: string): Promise<ArrayBuffer> {
-    const answer = await this.ask(name);
+    const answer = await this.ask(this.model.files[name][0]);
     if (!answer.body) return answer.arrayBuffer();
     const reader = answer.body.getReader();
     const parts: Uint8Array[] = [];

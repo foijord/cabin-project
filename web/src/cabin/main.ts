@@ -512,6 +512,11 @@ async function start() {
   renderer.setAnimationLoop(draw);
   $("loading").classList.add("gone");
   document.documentElement.dataset.ready = "1";
+  try {
+    sessionStorage.removeItem("again"); // see cabin.html
+  } catch {
+    /* some frames do not allow it */
+  }
   Object.assign(window, { cabin: { mover, spots, goTo, renderer, eye, settings, camera, model, draw } }); // for looking around from the console
 
   // The small pictures are up. On a computer the sharp ones take their place one by one.
