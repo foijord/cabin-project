@@ -34,6 +34,8 @@ export interface Model {
   pipes: { kind: string; thick: number; run: number[][] }[];
   tank: number[][];
   deck: [number, number][];
+  /** The floor of today's cabin and the boards of its terrace, above the sea. */
+  today: { floor: number; boards: number };
   /** What the pictures of the ground cover, and a patch of bare rock in the near one: x, y and half its width. */
   above: { near: number[]; wide: number[]; rock: number[] };
   /** Every tree as x, y, z, size, kind, light, and the stages it stands in: 1 for the new cabin, 2 today, 4 while it is dug out, added up. */

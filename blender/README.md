@@ -53,7 +53,7 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 
 ## The new cabin
 
-`--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. It is a sketch to discuss, not an approved design.
+`--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. It is a sketch to discuss, not an approved design. Everything lies as low as it can: the deck is level with the boards of today's terrace and the cabin floor 3 cm over it, and the storage floor is still above the highest storm surge in 200 years as the sea stands now.
 
 - `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
 - `new_cabin.py` builds the cabin from that file.

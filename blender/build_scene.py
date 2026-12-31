@@ -589,7 +589,7 @@ if NEW:
 CABIN_LENGTH = -CABIN.local(P["MSW"])[1]
 SEA = CABIN.local(P["FNE"])[1] - new_cabin.WALL  # where t is 0 in new_cabin.json: a point (x, t) there is (x, SEA - t) in CABIN
 PAVING = [(x0, SEA - t1, x1, SEA - t0) for x0, t0, x1, t1 in new_cabin.PLAN["paving"]]  # by the west door, where the porch is today, and by the front door; in CABIN
-PATH = [(4.6, -8.2), (4.7, -12.5), (3.2, -17.6)]  # from the front door to the parking, in CABIN
+PATH = [(x, SEA - t) for x, t in new_site.ARRIVAL["run"]]  # from the front door to the yard behind, in CABIN
 
 
 def new_cabin_ring(out):
@@ -1239,7 +1239,7 @@ def diggings(step=0.1):
     px, py = new_site.world(x, t)
     low, hard, dug = digging.pit(x, t, trenches=False), digging.rock(x, t), being_dug(x, t)
     ground_ = new_site._between(near_z, nx[0, 0], ny[0, 0], CELL / 4, px, py) - new_site.FLOOR  # as it is drawn, with all its bumps
-    edge = 0.26 + 0.09 * value_noise(px, py, 0.55, 51) + 0.05 * value_noise(px, py, 0.17, 52) - spread(dug, 9) * step  # the pit ends where this is 0
+    edge = 0.34 + 0.09 * value_noise(px, py, 0.55, 51) + 0.05 * value_noise(px, py, 0.17, 52) - spread(dug, 9) * step  # the pit ends where this is 0. Never less than the 0.18 m that the hole in the ground can reach outside it
     near_ = spread(dug, 9) * step
     z = np.where(dug, np.minimum(low, ground_), ground_ + 0.015 + 0.08 * np.clip(1.5 - near_ / 0.125, 0, 1))
     down, back = np.gradient(low, step)[::-1]

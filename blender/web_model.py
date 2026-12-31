@@ -77,7 +77,7 @@ across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - p
 out_to_sea = np.array([-across[1], across[0]])
 SEA = float((points["FNE"] - points["MN"])[:2] @ out_to_sea) - new_cabin.WALL
 edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])  # along the front of the deck
-DECK, FLOOR, STORE = new_cabin.levels(new_site.TODAY_FLOOR, points["T1"][2], new_cabin.PLAN["deck"]["lift"])
+DECK, FLOOR, STORE = new_cabin.levels(new_site.site["boards"])
 # what each group is made of, and which version of the new cabin stands there while its light is worked out
 always, only_here = in_all([o for o in others if o not in NEXT_DOOR + WALK])
 if NEW:
@@ -504,7 +504,8 @@ def pokes_through(mesh):
             for t in np.arange(v0 + 0.05, v1, 0.1):
                 px, py = new_site.world(x, t)
                 hit = tree.ray_cast(Vector((float(px), float(py), 40)), Vector((0, 0, -1)))[0]
-                out[name] = max(out.get(name, -9.0), hit.z - FLOOR - top(x, t) if hit else -9.0)
+                over = hit.z - FLOOR - top(x, t) if hit else -9.0
+                out[name] = max(out.get(name, (-9.0, 0, 0)), (over, round(float(x), 2), round(float(t), 2)))
     return out
 
 
@@ -532,8 +533,8 @@ def ground():
         print(f"PIECE {MARK}ground-{name} {len(mesh.vertices)} points, {len(mesh.loop_triangles)} triangles, {time.time() - started:.0f} s")
         if name == "near" and NEW:
             high = pokes_through(mesh)
-            print("GROUND over what lies on it:", ", ".join(f"{name} {v:.2f} m" for name, v in high.items()))
-            assert max(high.values()) < 0, "the ground comes up through the path or the paving"
+            print("GROUND over what lies on it:", ", ".join(f"{name} {v:.2f} m at {x}, {t}" for name, (v, x, t) in high.items()))
+            assert max(high.values())[0] < 0, "the ground comes up through the path or the paving"
         less.to_mesh_clear()
 
 

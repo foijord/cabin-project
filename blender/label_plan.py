@@ -176,14 +176,14 @@ def plans(plan, hems, storage, out):
 
 def section(picture, out):
     scale = 100
-    _, floor, store = nc.levels(new_site.TODAY_FLOOR, TODAY["T1"], nc.PLAN["deck"]["lift"])
+    _, floor, store = nc.levels(new_site.site["boards"])
     s = Slice(picture, scale, floor)
     low = nc.LOFT["floor"]
     s.label(10.45, 1.75, ["Bedroom 1", f"{nc.CEILING:.2f} m high"], 0.27)
     s.label(7.2, 1.75, ["Bedroom 2", f"{nc.CEILING:.2f} m high"], 0.27)
     s.label(8.5, 3.35, ["Hems", f"{nc.lining(0) - low:.1f} m high in the middle"], 0.27)
     s.label(2.55, 3.05, ["Living room and kitchen", f"{nc.lining(0):.1f} m up to the ridge"], 0.27)
-    s.label(-2.35, 0.55, ["Deck", f"{100 * nc.PLAN['deck']['lift']:.0f} cm higher than today's"], 0.25)
+    s.label(-2.35, 0.55, ["Deck", f"{100 * nc.PLAN['deck']['lift']:.0f} cm higher than today's" if nc.PLAN["deck"]["lift"] > 0.005 else "as high as today's"], 0.25)
     t0, t1 = new_site.STORAGE[1], new_site.STORAGE[3]
     s.label((t0 + t1) / 2 - 0.1, store - floor + 0.62, ["Storage", f"{nc.STORAGE['height']:.2f} m high, floor level with the lawn"], 0.25)
     s.label(-9.35, 2.9, ["Annex"], 0.22)

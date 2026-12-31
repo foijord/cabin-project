@@ -29,10 +29,10 @@ def lining(x):
     return RIDGE - SLOPE * abs(x) - ROOF / math.cos(math.radians(PLAN["pitch"]))
 
 
-def levels(porch, terrace, lift):
-    """Heights above the sea of the deck, the cabin floor and the storage floor, from today's floor and terrace."""
-    deck = terrace + lift
-    return deck, max(porch, deck + 0.03), deck - PLAN["deck"]["thick"] - STORAGE["height"]
+def levels(boards):
+    """Heights above the sea of the deck, the cabin floor and the storage floor, from the boards of today's terrace. They go up and down together: there is no step out to the deck, and the storage keeps its height."""
+    deck = boards + PLAN["deck"]["lift"]
+    return deck, deck + 0.03, deck - PLAN["deck"]["thick"] - STORAGE["height"]
 
 
 def materials(Mat, boards, rail_glass, srgb):

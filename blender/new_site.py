@@ -27,8 +27,7 @@ TO_SEA = np.array([-ACROSS[1], ACROSS[0]])
 _front = float((P["FNE"][:2] - P["MN"][:2]) @ TO_SEA) - nc.WALL
 ORIGIN = P["MN"][:2] + TO_SEA * _front
 
-TODAY_FLOOR = site["floor"]  # today's floor above the sea, from the photos
-_deck, FLOOR, _store = nc.levels(TODAY_FLOOR, float(P["T1"][2]), nc.PLAN["deck"]["lift"])
+_deck, FLOOR, _store = nc.levels(site["boards"])
 SEA_LEVEL = -FLOOR  # NN2000, good to about 0.1 m until it is measured
 DECK, STORE = round(_deck - FLOOR, 3), round(_store - FLOOR, 3)
 GRADE = -0.300  # the ground along the walls
@@ -44,6 +43,7 @@ WALK = nc.PLAN["walk"]  # the path along the east side and the steps from it dow
 STEP = (WALK["level"] - (STORE - 0.05)) / WALK["risers"]
 STEPS = [(round(WALK["landing"][1] - k * WALK["tread"], 3), round(WALK["level"] - k * STEP, 4)) for k in range(WALK["risers"])]  # the front edge of every step from the landing down, as (t, height of its top)
 WALK_BOX = WALK["x"][0], STEPS[-1][0], WALK["x"][1], WALK["start"]
+_AT_THE_DOOR = max(WALK["start"], min(q[1] for q in nc.PLAN["paving"] if q[0] > 0))  # where the paving by the front door begins, right behind the path
 _room = nc.STORAGE.get("room")  # the room for the sewage tank, in the front east corner of the storage
 if _room:
     ROOM = (CORNER[0] + _room["walls"][0] + _room["wall"], STORAGE[1] + nc.STORAGE["wall"], STORAGE[2] - nc.STORAGE["wall"], CORNER[1] + _room["walls"][1] - _room["wall"])  # inside its concrete walls
@@ -154,6 +154,24 @@ def away(x, t, box):
     return np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(t0 - t, t - t1), 0))
 
 
+ARRIVAL = nc.PLAN["arrival"]  # the path from the yard behind the cabin down to the front door
+_run = np.array(ARRIVAL["run"], float)
+_along = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(_run, axis=0).T))])
+ARRIVAL_RISE = (float(today(*_run[-1])) - PAVING) / float(_along[-1])  # how steep it is
+
+
+def _arrival(x, t):
+    """How far a point is from the middle of that path, and how high the path is where it comes nearest."""
+    off, high = np.full(np.shape(x), np.inf), np.zeros(np.shape(x))
+    for (ax, at), (bx, bt), before in zip(_run, _run[1:], _along):
+        long = math.hypot(bx - ax, bt - at)
+        s = np.clip(((x - ax) * (bx - ax) + (t - at) * (bt - at)) / long**2, 0, 1)
+        here = np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at))
+        high = np.where(here < off, PAVING + ARRIVAL_RISE * (before + s * long), high)
+        off = np.minimum(off, here)
+    return off, high
+
+
 def _by_the_boundary():
     """On a grid of 0.1 m round the cabin: how low the ground can go with a slope that starts just inside the boundary, and how far away the boundary is, less than 0 outside the plot."""
     ring = np.array([*PARCEL, PARCEL[0]])
@@ -228,7 +246,7 @@ def _along_walk(x, t, old, new):
     """The ground by the path and the steps. East of them it is filled up or cut down to their edge. Between the steps and the storage it stays high, held by stones: lower ground there would count against the height of the cabin."""
     (x0, _, x1, _), first = WALK_BOX, STEPS[0][0]
     line = np.interp(t, *zip(*STEPS[::-1], (WALK["landing"][0], WALK["level"]), (WALK["start"], PAVING)))  # the path, and further down the front edges of the steps
-    east, west = np.maximum(x - x1 - 0.08, 0), np.maximum(x0 - 0.08 - x, 0)
+    east, west = np.maximum(x - x1 - 0.18, 0), np.maximum(x0 - 0.08 - x, 0)
     bank = np.interp(t, (0.0, 1.0), (1.8, 0.6))  # stones by the landing and the steps, grass further up
     right = np.clip(old, line - 0.03 - bank * east, line + 0.02 + 2.2 * east)
     left = np.where(t > CABIN[1], np.maximum(new, line - 0.03 - west), np.minimum(new, line + 0.02 + 3.0 * west))
@@ -261,11 +279,15 @@ def grade(x, t):
     new = np.minimum(new, DECK - 0.50 + 4 * np.maximum(beside(x, t, DECK_RING) - 0.15, 0))  # room for the beams of the deck
     front, east = t0 - t, YARD[0] if _room else x1 + 0.10
     edge = np.interp(t, (t0 - 0.8, t0), (0.6, 2.2)) * np.maximum(x - east, 0)  # stones along the yard, grass further out
-    lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + edge
+    lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 2.0 * np.maximum(front - 4.5, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + edge
     new = np.where(front > -0.05, np.minimum(new, lawn), new)
     if _room:  # by the door of the tank room, with a stone slope of 1:1 up to the lawn behind it
         new = np.where((x > x1 - 0.1) & (front <= -0.05), np.minimum(new, LAWN + np.hypot(edge, np.maximum(t - YARD[1], 0))), new)
-    return np.where((x > np.where(t > CABIN[1], CABIN[2], x1)) & (t > WALK_BOX[1]) & (t < WALK_BOX[3]), _along_walk(x, t, old, new), new)
+    new = np.where((x > np.where(t > CABIN[1], CABIN[2], x1)) & (t > WALK_BOX[1]) & (t < _AT_THE_DOOR), _along_walk(x, t, old, new), new)
+    from_path, path = _arrival(x, t)
+    beyond = np.maximum(from_path - ARRIVAL["wide"] / 2, 0)  # beside the path the ground goes up or down 1:1 to what is there
+    free = (off > BANK["strip"]) & (np.minimum.reduce([away(x, t, part) for part in nc.PLAN["paving"]]) > 0) & (beyond < 3)
+    return np.where(free, np.clip(new, path - beyond, path + beyond), new)
 
 
 def stair():

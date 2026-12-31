@@ -20,6 +20,8 @@ The plan is one file, `blender/new_cabin.json`. The 3D model, the web page and t
 6. **Look** at those sheets as pictures: `pdftoppm -r 100 -png`. The checks find clashes and sheets that are too full, but not a drawing that is wrong.
 7. **Issue,** when the user is happy: `uv run drawings/make.py --pictures --issue "Hva er endret"`, in Norwegian. Send the PDF and the CAD zip from `~/cabin-renders/drawings/P<n>/`.
 
+**As low as possible.** The user wants the deck, the cabin and everything else as low as it can go. `lift` under `deck` is how much higher than today's boards the deck lies, and the cabin floor and the storage follow it: moving them together keeps the height limit and the hems. What stops it from going lower is the storage: its floor has to stay above a storm surge, and its yard has to drain onto the lawn. Measure heights for the user from the boards they stand on today.
+
 The user does not want a retaining wall by the road, and the municipal plan (§ 14) allows no wall higher than 1.5 m. The ground behind the cabin is a slope (`bank` in the plan), and the pit there decides if it can be that steep. `move for a slope of 1:1.5` in the numbers says how far the cabin has to move if it cannot.
 
 If `design.py` says a beam is too weak, choose a larger one in `BEAMS` and say so. The set stays preliminary until a surveyor, an engineer and a responsible designer have done their part.

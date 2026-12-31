@@ -199,7 +199,7 @@ across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - p
 to_sea = np.array([-across[1], across[0]])
 edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])
 sea = float((points["FNE"] - points["MN"])[:2] @ to_sea) - nc.WALL
-deck, floor, store = nc.levels(new_site.TODAY_FLOOR, points["T1"][2], nc.PLAN["deck"]["lift"])
+deck, floor, store = nc.levels(site["boards"])
 own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
 model = {
     "gain": {name: gain(name) for name in jobs},
@@ -214,6 +214,8 @@ model = {
     # the pipes and the tank, which the page can show through the ground
     "pipes": [{"kind": kind.split()[0], "thick": thick, "run": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for x, t, z in run]} for kind, thick, run in new_site.pipe_lines()],
     "tank": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for z in (new_site.STORE + 0.02, new_site.STORE + nc.STORAGE["room"]["high"]) for x, t in ((new_site.TANK[0], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[3]), (new_site.TANK[0], new_site.TANK[3]))],
+    # where people stand today, above the sea
+    "today": {"floor": site["floor"], "boards": site["boards"]},
     # the outline of the deck, as in build_scene.py
     "deck": [[float(v) for v in new_site.world(*p)] for p in new_site.DECK_RING],
 }

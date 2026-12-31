@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "blender"))
 import new_cabin as nc  # noqa: E402
 from digging import PIT, RING_OUT, STORE_PIT, STRIP_LOW, UNDERCUT, amounts, pipe_floor, pit, rock  # noqa: E402, F401
-from new_site import ACROSS, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
+from new_site import ACROSS, ARRIVAL_RISE, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
 
 PLAN = nc.PLAN
 HALF, LONG, WALL, OUT, SLOPE, CEILING = nc.HALF, nc.LONG, nc.WALL, nc.OUT, nc.SLOPE, nc.CEILING
@@ -476,6 +476,7 @@ def rules(f):
     out.append(("Everything inside the plot", f["inside the plot"], "", "boundary from the map, not surveyed"))
     most("Digging outside the plot", f["dug outside the plot m2"], 0.0, "", " m2")
     least("Digging to the boathouse and the hot tub deck", f["digging to what stays"], 0.30, "both stay")
+    most("Slope of the path to the front door", 100 * ARRIVAL_RISE, 12.5, "1:8, easy to walk", " %")
     least("Level strip between the cabin and the slope behind it", f["level strip"], 0.55, "room for a ditch and to work on the wall")
     most("Built over the building line", f["over the building line"], 0.0, "line read off the map to about 0.1 m", " m2")
     most("Storage headroom", STORE_HIGH[1], 1.90, "from 1.90 m it counts as floor area")

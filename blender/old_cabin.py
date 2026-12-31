@@ -4,14 +4,17 @@ x is east from the middle of the front gable, y out to the sea from the edge of 
 flattened onto each wall and are good to a few centimetres, but only to about a decimetre along the east wall, which was seen at a slant.
 What no photo shows is a guess: most of the front room, and the south and east side of the woodshed.
 """
+import json
 import math
+from pathlib import Path
 
+_site = json.loads((Path(__file__).resolve().parent / "site.json").read_text())
 RIDGE, EAVE, WIDE = 7.07, 5.93, 3.49  # the top of the roof, and where it ends to the east and the west
 SLOPE = (RIDGE - EAVE) / WIDE
 ROOF, ROOF_BACK = 0.16, -13.78  # how thick it is, and how far back it goes
 FRONT, BACK, EAST, WEST = -0.81, -13.40, 2.62, -2.60  # the outside of the walls
-FLOOR, HIGH_FLOOR = 3.73, 4.09  # the front room; the rooms behind it lie two steps higher
-DECK, KERB, LOW_STEP = 3.36, 3.45, 3.54  # the boards of the terrace, the top of the edge round it, and the step between it and the floor
+FLOOR, HIGH_FLOOR = _site["floor"], 4.09  # the front room; the rooms behind it lie two steps higher
+DECK, KERB, LOW_STEP = _site["boards"], 3.45, 3.54  # the boards of the terrace, the top of the edge round it, and the step between it and the floor
 PORCH_RIDGE, PORCH_TOP, VALLEY = -4.59, 6.93, -2.62  # the ridge of the porch roof, and where it meets the roof of the cabin
 PORCH_FRONT, PORCH_BACK = -0.40, -5.73
 SHED = {"ridge": (-13.65, 6.76), "north": (-11.62, 5.78), "south": (-16.10, 5.51), "x": (1.35, 7.85)}

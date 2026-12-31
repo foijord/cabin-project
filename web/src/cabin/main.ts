@@ -21,7 +21,7 @@ interface Stage {
 const STAGES: Record<StageName, { trees: number; title: string; facts: string }> = {
   today: { trees: 2, title: "The cabin today", facts: "Measured from drone photos taken in 2024. The yard behind it is from an air photo from 2026." },
   dig: { trees: 4, title: "The groundwork", facts: "What has to go before the new cabin can be built, and what goes back." },
-  new: { trees: 1, title: "The new cabin", facts: "12.7 × 6.8 m, three bedrooms and hems. Storage and tank room under the deck." },
+  new: { trees: 1, title: "The new cabin", facts: "12.7 × 6.8 m, three bedrooms and hems. The deck is as high as today's, with storage and tank room under it." },
 };
 interface Spot {
   id: string;
@@ -262,16 +262,16 @@ async function start() {
     { id: "hems-in", name: "Hems", stand: () => at(cabin, [0, 11.2, cabin.loft.floor + 0.95], [0, 3, cabin.loft.floor + 0.5], 90) },
   ];
   const [sea, , , lawn] = spots;
-  const east = spots.find((s) => s.id === "east")!;
+  const old = { ...cabin, floor: model.today.floor }; // the new cabin's axes, but with heights over today's floor
   const arrival = spots.find((s) => s.id === "arrival")!;
   spots.push(
     { ...sea, id: "today", stage: "today" },
     { ...lawn, id: "today-lawn", stage: "today" },
-    { id: "today-deck", name: "Deck", stage: "today", stand: () => at(cabin, [1.0, -1.4, 1.25], [-3.2, -20, -0.6], 84) },
-    { id: "today-porch", name: "Porch", stage: "today", stand: () => at(cabin, [-2.2, -3.1, 1.25], [-4.7, 3.6, 0.9], 76) },
-    { ...east, id: "today-east", stage: "today" },
-    { id: "today-back", name: "Behind", stage: "today", stand: () => at(cabin, [1.5, 22, 6.4], [0.3, 10, 0], 62, false) },
-    { id: "today-above", name: "From above", stage: "today", stand: () => at(cabin, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44 },
+    { id: "today-deck", name: "Deck", stage: "today", stand: () => at(old, [1.0, -1.4, 1.25], [-3.2, -20, -0.6], 84) },
+    { id: "today-porch", name: "Porch", stage: "today", stand: () => at(old, [-2.2, -3.1, 1.25], [-4.7, 3.6, 0.9], 76) },
+    { id: "today-east", name: "East side", stage: "today", stand: () => at(old, [4.75, 4.9, 1.36], [4.4, -4.2, -1.7], 78) },
+    { id: "today-back", name: "Behind", stage: "today", stand: () => at(old, [1.5, 22, 6.4], [0.3, 10, 0], 62, false) },
+    { id: "today-above", name: "From above", stage: "today", stand: () => at(old, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44 },
     { ...sea, id: "groundwork", stage: "dig" },
     { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [13, 1.5, 15], [-0.4, 2.9, -1.4], 56, false), upright: 50 },
     { ...lawn, id: "dig-lawn", stage: "dig" },

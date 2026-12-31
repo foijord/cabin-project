@@ -41,7 +41,8 @@ PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører 
          "ladder": "Stigen er flyttet", "stove": "Ovnen er flyttet", "paving": "Hellene er endret", "walk": "Stien og trappa på østsida er endret", "front": "Glassfronten er endret", "overhang": "Takutstikkene er endret", "chimney": "Pipa er endret", "pipes": "Avløpsplanen er endret", "rail": "Rekkverkshøyden er endret"}
 
 # what is in the plan but not yet on the sheets. Nothing can be issued before it is drawn and taken out here
-NOT_DRAWN = ["the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard",
+NOT_DRAWN = ["the path from the yard behind down to the front door (`arrival` in the plan) is on no sheet: draw it on the ground plans and the site plan",
+             "the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard",
              "the roof over the storage is a concrete slab in the plan, but joists, a girder and the steel beam SB1 on A-12, the sections, the details, the framing plan, the loads on the ground, the quantities and V-20"]
 
 
