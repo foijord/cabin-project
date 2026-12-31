@@ -318,18 +318,17 @@ def tank_room(book):
     w = s.view(25, (left, 68), ((lo + hi) / 2, (top + low) / 2))
     w.look(lo, low, hi, top)
     shell(w, lo, hi, low, lambda u: d.grade(np.full_like(u, 2.1), u))
-    w.box(d.ROOM_OUT[3], d.STORE, hi, d.joist_low(-2.4), None, "white")
-    w.box(b0, d.STORE, b1, d.joist_low(-4), "thin", "white")
+    w.box(d.ROOM_OUT[3], d.STORE, hi, d.store_ceiling(-2.4), None, "white")
+    w.box(b0, d.STORE, b1, d.store_ceiling(-4), "thin", "white")
     q, r = d.ROOM_DOOR
     w.box(q, d.SILL, r, d.LINTEL[1], "thin", "clad")
     w.text(((q + r) / 2, -0.62), "dør", 1.7)
     for t in (T0, b1):
         thick = d.STORE_WALL if t == T0 else d.ROOM_WALL
-        w.box(t, d.STORE, t + thick, d.LINTEL[1] if t == T0 else d.joist_low(d.STEEL_T) - 0.048, "cut", "concrete")
+        w.box(t, d.STORE, t + thick, d.LINTEL[1] if t == T0 else d.store_ceiling(b1), "cut", "concrete")
     w.box(b0, d.STORE, b0 + e, d.LINTEL[1], "thin", "eps")
-    w.box(b1 - e, d.STORE, b1, d.joist_low(b1) - 0.02, "thin", "eps")
+    w.box(b1 - e, d.STORE, b1, d.store_ceiling(b1) - 0.02, "thin", "eps")
     roof(w, lo, hi, True)
-    w.box(d.STEEL_T - 0.074, d.joist_low(d.STEEL_T) - 0.048, d.STEEL_T + 0.074, d.joist_low(d.STEEL_T), "edge", "timber")
     w.box(T0 + 0.055, d.LINTEL[1], T0 + 0.145, d.LINTEL[0], "cut", "timber")
     tank_cut(w, h0, h1)
     w.box(h0 + 0.14, d.TANK_LOW + 0.05, h0 + 0.50, d.TANK_LOW + 0.52, "edge", "steel")
@@ -347,7 +346,7 @@ def tank_room(book):
         w.line([(h0 + 0.02, z), (h1 - 0.02, z)], "dim")
         w.text((h1 - 0.04, z), name, 1.5, "r", shift=(0, 1.4), color=BLUE)
     w.dim((h0 - 0.10, d.TANK_LOW), (h0 - 0.10, d.TANK_TOP), 0, None, 1.7, False)
-    w.dim((h0 - 0.10, d.TANK_TOP), (h0 - 0.10, d.joist_low(h0)), 0, None, 1.7, False)
+    w.dim((h0 - 0.10, d.TANK_TOP), (h0 - 0.10, d.store_ceiling(h0)), 0, None, 1.7, False)
     w.dim((b0 + e, d.STORE + 0.30), (h0, d.STORE + 0.30), 0, None, 1.7, False)
     # ---- across, through the door, seen towards the cabin ----
     cut = (q + r) / 2
@@ -358,11 +357,11 @@ def tank_room(book):
     behind = np.linspace(X1, x_hi, 60)
     u.shape([(X1, d.LAWN), *zip(behind, d.grade(behind, np.full_like(behind, -2.0))), (x_hi, d.LAWN)], "thin", "gravel")
     u.text((4.15, -1.25), "steinsatt skråning bak,\nopp mot trappa til terrassen", 1.7)
-    u.box(x_lo, d.STORE, d.ROOM_OUT[0], d.joist_low(cut), None, "white")
-    u.box(a0, d.STORE, X1, d.joist_low(cut), None, "white")
-    u.line([(a0, d.joist_low(cut) - 0.012), (a1, d.joist_low(cut) - 0.012)], "thin")
+    u.box(x_lo, d.STORE, d.ROOM_OUT[0], d.store_ceiling(cut), None, "white")
+    u.box(a0, d.STORE, X1, d.store_ceiling(cut), None, "white")
+    u.line([(a0, d.store_ceiling(cut) - 0.012), (a1, d.store_ceiling(cut) - 0.012)], "thin")
     u.box(d.ROOM_OUT[0], d.STORE, a0, d.STORE_TOP - 0.04, "cut", "concrete")
-    u.box(a0, d.STORE, a0 + e, d.joist_low(cut) - 0.02, "thin", "eps")
+    u.box(a0, d.STORE, a0 + e, d.store_ceiling(cut) - 0.02, "thin", "eps")
     u.box(a1, d.STORE, X1, d.SILL, "cut", "concrete")
     u.box(X1 - 0.11, d.SILL, X1 - 0.03, d.LINTEL[1], "edge", "clad")
     roof(u, x_lo, 3.40, False)
@@ -416,14 +415,14 @@ def shell(v, a, b, low, line):
 def roof(v, a, b, along):
     """The joists, the membrane and the deck over the room."""
     if along:
-        lie = lambda t: d.joist_low(t)
+        lie = lambda t: d.store_ceiling(t)
         v.shape([(d.STORE_FRONT, lie(d.STORE_FRONT)), (b, lie(b)), (b, lie(b) + 0.148), (d.STORE_FRONT, lie(d.STORE_FRONT) + 0.148)], "edge", "timber")
         v.shape([(T0 - 0.02, lie(T0) + 0.148), (b, lie(b) + 0.148), (b, lie(b) + 0.166), (T0 - 0.02, lie(T0) + 0.166)], "thin", "board")
         v.line([(T0 - 0.05, lie(T0) + 0.168), (b, lie(b) + 0.168)], "membrane")
         v.box(T0 - 0.10, d.DECK - 0.028, b, d.DECK, "edge", "deck")
         v.box(d.ROOM[1], lie(d.ROOM[1]) - 0.02, d.ROOM[3], lie(d.ROOM[1]) - 0.008, "thin", "board")
     else:
-        z = d.joist_low(sum(d.ROOM_DOOR) / 2)
+        z = d.store_ceiling(sum(d.ROOM_DOOR) / 2)
         v.box(d.ROOM[0], z, d.ROOM[2], z + 0.148, None, "insulation")
         for x in np.arange(X0 + 0.024, X1, 0.3):
             if x > a:

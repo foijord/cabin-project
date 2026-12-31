@@ -40,8 +40,9 @@ NAMES = {"length outside": ("Utvendig lengde", "m", 2), "width outside": ("Utven
 PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører er flyttet eller endret", "furniture": "Møbleringen er endret", "deck": "Terrassen er endret", "bank": "Skråningen bak hytta er endret", "storage": "Boden er endret",
          "ladder": "Stigen er flyttet", "stove": "Ovnen er flyttet", "paving": "Hellene er endret", "walk": "Stien og trappa på østsida er endret", "front": "Glassfronten er endret", "overhang": "Takutstikkene er endret", "chimney": "Pipa er endret", "pipes": "Avløpsplanen er endret", "rail": "Rekkverkshøyden er endret"}
 
-# parts of the plan that no sheet shows yet. Nothing can be issued before they are drawn and taken out here
-NOT_DRAWN = {"walk": "the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard"}
+# what is in the plan but not yet on the sheets. Nothing can be issued before it is drawn and taken out here
+NOT_DRAWN = ["the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard",
+             "the roof over the storage is a concrete slab in the plan, but joists, a girder and the steel beam SB1 on A-12, the sections, the details, the framing plan, the loads on the ground, the quantities and V-20"]
 
 
 def last_issue():
@@ -211,7 +212,7 @@ def main():
             info["changes"] = [f"P1: {opts.issue}"]
         info["changes"] += [(f"{ACCEPTED}: {q[0]}" + (f" ({q[2]})" if q[2] else ""), "#b3202c") for q in broken]
         prints, faults = draw(folder, info, wanted)
-        faults += [text for part, text in NOT_DRAWN.items() if part in plan]
+        faults += NOT_DRAWN
         count, wrong = check_cad(folder, d)
         print(f"DRAWN  {len(prints)} sheets, {count} CAD files" + (f"; different from P{number}: {', '.join(redrawn) or 'none'}" if before else ""))
         for q in [*faults, *wrong]:

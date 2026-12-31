@@ -708,10 +708,10 @@ def pipework():
 
 
 def deck_body():
-    """The beams and boards of the deck as one closed slab, so that it is solid where it is cut."""
+    """The boards and rails of the deck as one closed piece, so that it is solid where it is cut."""
     ring = [p[:2] for p in terrace_ring()]
     n = len(ring)
-    add_mesh("deck body", [(*p, z) for z in (DECK - 0.198, DECK - 0.004) for p in ring],
+    add_mesh("deck body", [(*p, z) for z in (DECK - new_cabin.PLAN["deck"]["thick"] + new_cabin.STORAGE["roof"], DECK - 0.004) for p in ring],
              [tuple(range(n)), tuple(range(n, 2 * n))] + [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], "cut")
 
 

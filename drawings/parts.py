@@ -392,8 +392,8 @@ def storage_cut(v, fine=False, door=True):
     v.box(t0 - 0.02, d.STORE_PIT, t1 + heel + 0.05, d.STORE - 0.25, "thin", "gravel")
     v.box(t0, d.STORE - 0.25, t1 + heel, d.STORE - 0.20, "thin", "eps")
     v.box(t0, d.STORE - 0.20, t1 + heel, d.STORE, "cut", "concrete")
-    v.box(t0 - 0.02, d.STORE, t1 - w, d.JOIST_HIGH - 0.148, None, "white")
-    v.box(t0 + w, d.STORE, d.ROOM_OUT[3], d.JOIST_HIGH - 0.148, "faint", "soft")  # the wall of the tank room, seen behind the cut
+    v.box(t0 - 0.02, d.STORE, t1 - w, d.ROOF_HIGH - 0.148, None, "white")
+    v.box(t0 + w, d.STORE, d.ROOM_OUT[3], d.ROOF_HIGH - 0.148, "faint", "soft")  # the wall of the tank room, seen behind the cut
     v.box(d.ROOM_OUT[3], PIPE_BOX[2], t1 - w - d.STORE_LINING, PIPE_BOX[3], "faint", "white")
     top = d.SLAB if d.JOINED else d.STORE_TOP
     v.box(t1 - w, d.STORE, t1, top, "cut", "concrete")
@@ -410,17 +410,17 @@ def storage_cut(v, fine=False, door=True):
     v.box(t1, d.STORE - 0.0, t1 + 0.05, top, "thin", "eps")
     v.line([(t1 + 0.004, d.STORE - 0.10), (t1 + 0.004, d.EPS_LOW + 0.02 if d.JOINED else top + 0.02)], "membrane")
     v.circle((t1 + heel + 0.12, d.STORE - 0.20), 0.055, "edge", "white", 20)
-    fall = lambda t: d.joist_low(t) + 0.148
+    fall = lambda t: d.store_ceiling(t) + 0.148
     band = lambda a, b, z0, z1: [(a, fall(a) + z0), (b, fall(b) + z0), (b, fall(b) + z1), (a, fall(a) + z1)]
     a, b = d.STORE_FRONT, d.STORE_BACK
     if d.JOINED:  # a beam bolted to the wall carries the joists, with insulation above and below it
         b = t1 - w - 0.050
-        v.box(b, d.STORE, t1 - w, d.JOIST_HIGH - 0.148, "thin", "eps")
-        v.box(t1 - w - d.STORE_LINING, d.STORE + 0.01, b, d.JOIST_HIGH - 0.150, "thin", "board")
-        v.box(b, d.JOIST_HIGH, t1 - w, d.SLAB, "thin", "eps")
-        v.box(d.STORE_BACK, d.JOIST_HIGH - 0.148, t1 - w, d.JOIST_HIGH, "edge", "timber")
+        v.box(b, d.STORE, t1 - w, d.ROOF_HIGH - 0.148, "thin", "eps")
+        v.box(t1 - w - d.STORE_LINING, d.STORE + 0.01, b, d.ROOF_HIGH - 0.150, "thin", "board")
+        v.box(b, d.ROOF_HIGH, t1 - w, d.SLAB, "thin", "eps")
+        v.box(d.STORE_BACK, d.ROOF_HIGH - 0.148, t1 - w, d.ROOF_HIGH, "edge", "timber")
         if fine:
-            v.line([(d.STORE_BACK - 0.012, d.JOIST_HIGH - 0.074), (t1 - w + 0.11, d.JOIST_HIGH - 0.074)], "steel")
+            v.line([(d.STORE_BACK - 0.012, d.ROOF_HIGH - 0.074), (t1 - w + 0.11, d.ROOF_HIGH - 0.074)], "steel")
     else:
         v.box(t1 - 0.148, top, t1, top + 0.048, "edge", "timber")
     end = b if d.JOINED else b + 0.03  # the membrane turns up under the sill of the glass front, or down behind the wall

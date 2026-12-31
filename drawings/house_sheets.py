@@ -279,7 +279,7 @@ def section_a(book):
     v.chain([(t, -2.75) for t in sorted((d.STORAGE[1], d.STORAGE[3], -WALL))], -2, 1.8, -1)
     v.dim((7.0, d.LOFT), (7.0, d.lining(0.05)), 0, None, 1.8, False)
     v.dim((7.0, 0), (7.0, d.LOFT_LOW), 0, None, 1.8, False)
-    v.dim((-3.2, d.STORE), (-3.2, d.JOIST_HIGH - 0.148 - 0.02), 0, None, 1.8, False)
+    v.dim((-3.2, d.STORE), (-3.2, d.ROOF_HIGH - 0.148 - 0.02), 0, None, 1.8, False)
     v.leader((0.9, d.BEAM_LOW + 0.2), (1.3, d.BEAM_LOW - 0.55), f"Mønedrager limtre GL30c {BEAM_MM}", 1.8)
     v.leader((-0.13, 0.7), (0.4, 0.55), "P1 140 x 140", 1.8)
     v.leader((d.POST_T, 2.9), (d.POST_T - 0.6, 2.75), "P2 115 x 115", 1.8, "r")
@@ -594,16 +594,16 @@ def details_store(book):
     v.level((t0 + 0.55 * (t1 - t0), d.STORE), d.STORE, "", 1.8, sea=SEA)
     v.level((t0 + 1.0, d.DECK), d.DECK, "", 1.8, sea=SEA)
     at = t0 + 0.42 * (t1 - t0)
-    v.dim((at, d.STORE), (at, d.joist_low(at)), 0, None, 1.8, False)
+    v.dim((at, d.STORE), (at, d.store_ceiling(at)), 0, None, 1.8, False)
     v.dim((t0, -2.68), (t1, -2.68), 0, None, 1.8, False)
     left, right = t0 + 0.55, t1 - (2.05 if d.JOINED else 1.70)
     left -= 0.25
-    marks = [((left + 0.72, d.DECK - 0.014), (left, -0.58), "terrassebord 28 x 120"), ((left + 1.05, d.joist_low(left) + 0.06), (left, -0.76), "bjelker 48 x 148 C24 c/c 300"), ((left + 1.40, d.joist_low(left) + 0.185), (left, -0.94), "kiler + membran på 18 kryssfiner"), ((left + 0.2, d.STORE - 0.1), (left, -1.72), "plate 200, Ø12 c200 OK + UK"),
+    marks = [((left + 0.72, d.DECK - 0.014), (left, -0.58), "terrassebord 28 x 120"), ((left + 1.05, d.store_ceiling(left) + 0.06), (left, -0.76), "bjelker 48 x 148 C24 c/c 300"), ((left + 1.40, d.store_ceiling(left) + 0.185), (left, -0.94), "kiler + membran på 18 kryssfiner"), ((left + 0.2, d.STORE - 0.1), (left, -1.72), "plate 200, Ø12 c200 OK + UK"),
              ((t1 - 0.1, -1.18), (right, -1.18), "vegg 200, B35 M45" + (", også ringmur" if d.JOINED else "")), ((t1 - 0.045, -1.36), (right, -1.36), "Ø12 c200 begge sider,\n40–50 overdekning"), ((t1 + 0.03, -0.80), (t1 + 0.12, -0.80), "XPS 50 +\nknasteplast"), ((t1 + 0.42, d.STORE - 0.20), (t1 + 0.12, d.STORE + 0.20), "dren Ø110")]
     if d.SB1:
         marks.append(((d.STEEL_T, d.STEEL_LOW + 0.02), (d.STEEL_T + 0.18, -0.60), f"SB1 {d.HEB_NAME}, fra vestveggen\ntil hjørnet av pumperommet"))
     if d.JOINED:
-        marks += [((d.STORE_BACK + 0.02, d.JOIST_HIGH - 0.12), (right, -0.80), "48 x 148 boltet i veggen, bjelkesko"), ((t1 - d.STORE_WALL - 0.03, -0.99), (right, -0.99), "XPS 50 + fibersement 12")]
+        marks += [((d.STORE_BACK + 0.02, d.ROOF_HIGH - 0.12), (right, -0.80), "48 x 148 boltet i veggen, bjelkesko"), ((t1 - d.STORE_WALL - 0.03, -0.99), (right, -0.99), "XPS 50 + fibersement 12")]
         v.text((t1 + 0.42, -1.32), "komprimert\npukk", 1.75, back=True)
     for q, r, text in marks:
         v.leader(q, r, text, 1.75, "l")
@@ -614,7 +614,7 @@ def details_store(book):
     w.open("thin")
     w.backed = True
     w.title((t0 - 0.50, 0.58), "D5  Terrassekant over port", shift=(0, 3))
-    for q, r, text in (((t0 + 0.03, 0.42), (t0 + 0.23, 0.48), "rekkverksstolpe i stål, boltet\ni dobbel kantbjelke,\nglass 8+8 laminert"), ((t0 + 0.18, d.DECK - 0.014), (t0 + 0.30, 0.27), "terrassebord 28 x 120"), ((t0 + 0.22, d.DECK - 0.05), (t0 + 0.30, 0.17), "kiler på ekstra membran"), ((t0 + 0.26, d.joist_low(t0 + 0.26) + 0.157), (t0 + 0.30, 0.07), "membran på kryssfiner 18")):
+    for q, r, text in (((t0 + 0.03, 0.42), (t0 + 0.23, 0.48), "rekkverksstolpe i stål, boltet\ni dobbel kantbjelke,\nglass 8+8 laminert"), ((t0 + 0.18, d.DECK - 0.014), (t0 + 0.30, 0.27), "terrassebord 28 x 120"), ((t0 + 0.22, d.DECK - 0.05), (t0 + 0.30, 0.17), "kiler på ekstra membran"), ((t0 + 0.26, d.store_ceiling(t0 + 0.26) + 0.157), (t0 + 0.30, 0.07), "membran på kryssfiner 18")):
         w.leader(q, r, text, 1.75, "l")
     w.leader((t0 + 0.10, -0.25), (t0 + 0.23, -0.50), "drager 90 x 180 GL30c over portene", 1.75, "l")
     w.leader((t0 - 0.09, d.DECK - 0.15), (t0 - 0.45, -0.32), "takrenne", 1.75, "l")
@@ -627,12 +627,12 @@ def details_store(book):
     k.title((-0.85, 0.38), "D6  Terskel i glassfronten", shift=(0, 3))
     marks = [((-0.13, 0.27), (0.00, 0.31), "P1 140 x 140, stolpesko"), ((-0.275, d.DECK - 0.012), (-0.80, 0.27), "rist 70 mm i spalten foran\nhele glassfronten"), ((-0.10, 0.015), (0.00, 0.17), "terskel, tettes med\nmembran og fugebånd")]
     if d.JOINED:
-        marks += [((-0.234, -0.045), (-0.80, 0.13), "membran opp og inn\nunder terskelen"), ((-0.50, d.JOIST_HIGH - 0.09), (-0.80, -0.36), "bjelker 48 x 148 c/c 300"), ((d.STORE_BACK + 0.02, d.JOIST_HIGH - 0.13), (-0.80, -0.44), "48 x 148 med bjelkesko,\nM12 c/c 600"), ((-0.08, -0.40), (0.06, -0.52), "bodvegg 200\n= ringmur")]
+        marks += [((-0.234, -0.045), (-0.80, 0.13), "membran opp og inn\nunder terskelen"), ((-0.50, d.ROOF_HIGH - 0.09), (-0.80, -0.36), "bjelker 48 x 148 c/c 300"), ((d.STORE_BACK + 0.02, d.ROOF_HIGH - 0.13), (-0.80, -0.44), "48 x 148 med bjelkesko,\nM12 c/c 600"), ((-0.08, -0.40), (0.06, -0.52), "bodvegg 200\n= ringmur")]
     else:
         marks.append(((-0.60, d.DECK - 0.10), (-0.80, 0.10), "bjelke 48 x 148 c/c 600"))
     for q, r, text in marks:
         k.leader(q, r, text, 1.75, "l")
-    up = -0.022 - (d.joist_low(d.STORE_BACK) + 0.168)
+    up = -0.022 - (d.store_ceiling(d.STORE_BACK) + 0.168)
     s.notes(16, 268 - 3850 / part - 7, 255 if part == 25 else 208, "Merknader", [
         (f"Membranen over boden går bare {mm(up)} mm opp foran terskelen, der 150 mm er vanlig. Den må føres tett inn under hele glassfronten og falle bort fra hytta, med rist og åpen spalte foran dørene.", RED) if d.JOINED else "Membranen går 150 mm opp på bakveggen eller ned over den, slik at vann aldri kan renne inn mellom vegg og tak.",
         f"Terskelhøyden mellom terrasse og gulv er {mm(-d.DECK)} mm. Det er lavere enn vanlig 150 mm, og krever rist, god drenering under og takutstikk ({num(d.OVER_FRONT, 1)} m).",
@@ -861,7 +861,7 @@ def quantities(book):
     s.table(18, 262, [86, 30, 14], left, 1.9, 4.7, align="lrl")
     right = [["Bygg", "Mengde", "Enhet"], ["Yttervegg, netto uten åpninger", num(sides + gables - windows - glass, 0), "m²"], ["Kledning, samme flate", num(sides + gables - windows - glass, 0), "m²"], ["Takflate", num(slope, 0), "m²"], ["Sperrer 48 x 198 C24", num(rafters, 0), "m"], ["Mønedrager 140 x 405 GL30c", num(d.POST_T + 0.27 + d.OVER_FRONT, 1), "m"], ["HB1 140 x 225 GL30c", num(EAST_X - WEST_X + 0.2, 1), "m"], ["Stolper P1, P2, P3", "4", "stk."],
              ["Hemsbjelker 48 x 148 C24", num(len(d.JOISTS) * (2 * OUT - 0.16), 0), "m"], ["Hemsgulv", num(d.AREA["loft"], 0), "m²"], ["Innervegger 100 mm (uten dører)", num(sum(max(q["box"][2] - q["box"][0], q["box"][3] - q["box"][1]) for q in d.PLAN["partitions"]) * d.CEILING - INNER_DOORS * 0.8 * 2.1, 0), "m²"], ["Parkett og fliser", num(sum(p.area(q["ring"]) for q in d.PLAN["rooms"]), 0), "m²"], ["Vinduer og terrassedør", num(windows - entrance, 1), "m²"], ["Glassfront GF", num(glass, 1), "m²"], ["Ytterdør / innerdører", f"1 / {INNER_DOORS}", "stk."],
-             ["Terrasse og tak over bod", "", ""], ["Terrassebord 28 x 120", num(deck, 0), "m²"], ["Bjelker 48 x 148 imp. over bod", num(math.ceil(long / 0.3) * sum(d.STORE_BAYS) + (long if d.JOINED else 0), 0), "m"], *([[f"Stål: SB1 {d.HEB_NAME}, varmforsinket", num(d.HEB["kg"] * (d.STEEL_ENDS[1] - d.STEEL_ENDS[0]), 0), "kg"]] if d.SB1 else []), ["Bjelker 48 x 148 imp. ellers", num((deck - store_deck) / 0.6 * 1.1, 0), "m"], ["Dragere 2 x 48 x 198 imp.", num(2 * (sum(math.dist(a, b) for _, a, b in d.BEAMS) + sum(math.dist(a, b) for a, b in d.EDGES)), 0), "m"], ["Drager 90 x 180 over porter", num(long, 1), "m"], ["Membran og kryssfiner over bod", num(store_deck, 0), "m²"], ["Rekkverk terrasse", num(sum(math.dist(a, b) for run in d.rails() for a, b in zip(run, run[1:])), 0), "m"], ["Trapp til terreng, trinn", str(STEPS - 1), "stk."], ["Rekkverk hems", num(2 * HALF - 0.7, 1), "m"], ["Stolpefundamenter", str(len(d.POSTS)), "stk."]]
+             ["Terrasse og tak over bod", "", ""], ["Terrassebord 28 x 120", num(deck, 0), "m²"], ["Bjelker 48 x 148 imp. over bod", num(math.ceil(long / 0.3) * d.STORE_SPAN + (long if d.JOINED else 0), 0), "m"], *([[f"Stål: SB1 {d.HEB_NAME}, varmforsinket", num(d.HEB["kg"] * (d.STEEL_ENDS[1] - d.STEEL_ENDS[0]), 0), "kg"]] if d.SB1 else []), ["Bjelker 48 x 148 imp. ellers", num((deck - store_deck) / 0.6 * 1.1, 0), "m"], ["Dragere 2 x 48 x 198 imp.", num(2 * (sum(math.dist(a, b) for _, a, b in d.BEAMS) + sum(math.dist(a, b) for a, b in d.EDGES)), 0), "m"], ["Drager 90 x 180 over porter", num(long, 1), "m"], ["Membran og kryssfiner over bod", num(store_deck, 0), "m²"], ["Rekkverk terrasse", num(sum(math.dist(a, b) for run in d.rails() for a, b in zip(run, run[1:])), 0), "m"], ["Trapp til terreng, trinn", str(STEPS - 1), "stk."], ["Rekkverk hems", num(2 * HALF - 0.7, 1), "m"], ["Stolpefundamenter", str(len(d.POSTS)), "stk."]]
     s.table(162, 262, [86, 30, 14], right, 1.9, 4.7, align="lrl")
     way = lambda name: sum(math.dist(a[:2], b[:2]) for a, b in zip(d.PIPES[name][1], d.PIPES[name][1][1:]))
     thick, thin = (sum(way(name) for name, (size, _) in d.PIPES.items() if (size > 0.1) == big) for big in (True, False))

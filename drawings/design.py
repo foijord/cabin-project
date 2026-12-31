@@ -65,17 +65,12 @@ STORE_WALL = PLAN["storage"]["wall"]
 STORE_LINING = PLAN["storage"].get("lining", 0.0) if JOINED else 0.0  # insulation and a board on the storage side of that wall
 assert not JOINED or abs(STORAGE[3] - (0.318 - WALL)) < 1e-6, "the back wall of the storage has to stand right under the front wall of the cabin: the last number of its walls is then 5.468"
 STORE_SLAB, STORE_PIT = 0.200, STORE - 0.200 - 0.050 - 0.150
-JOIST_HIGH = DECK - 0.028 - 0.024 - 0.002 - 0.018  # top of the storage joists at the back wall
-FALL = round(max(0.050, 0.01 * (STORAGE[3] - STORAGE[1])), 3)  # how much they drop towards the front, at least 1:100
-STORE_TOP = JOIST_HIGH - 0.148 - 0.048  # top of its concrete walls, but the wall under the cabin goes up to the slab
-STORE_FRONT, STORE_BACK = STORAGE[1] + 0.145, STORAGE[3] - (STORE_WALL + 0.048 if JOINED else 0)  # where the joists start and end
-_middle = PLAN["storage"].get("beam")
-STEEL_T = CORNER[1] + _middle["at"] if _middle else None  # the steel beam SB1 across the storage
-HEBS = {"HEB 140": {"high": 0.140, "wide": 0.140, "flange": 0.012, "web": 0.007, "bend": 245e3, "stiff": 1509e4, "shear": 1308, "kg": 33.7},
-        "HEB 160": {"high": 0.160, "wide": 0.160, "flange": 0.013, "web": 0.008, "bend": 354e3, "stiff": 2492e4, "shear": 1759, "kg": 42.6},
-        "HEB 180": {"high": 0.180, "wide": 0.180, "flange": 0.014, "web": 0.0085, "bend": 481e3, "stiff": 3831e4, "shear": 2024, "kg": 51.2}}  # m, then mm2 to mm4
-HEB_NAME = _middle["size"] if _middle else "HEB 140"
-HEB = HEBS[HEB_NAME]
+STORE_ROOF = PLAN["storage"]["roof"]  # the concrete slab over it
+ROOF_HIGH = DECK - PLAN["deck"]["thick"] + STORE_ROOF  # top of that slab at the back wall. The membrane, the rails and the boards lie on it
+FALL = round(max(0.050, 0.01 * (STORAGE[3] - STORAGE[1])), 3)  # how much it drops towards the front, at least 1:100
+STORE_TOP = ROOF_HIGH - STORE_ROOF  # top of its concrete walls at the back, but the wall under the cabin goes up to the floor of the cabin
+STORE_FRONT, STORE_BACK = STORAGE[1] + STORE_WALL, STORAGE[3] - STORE_WALL - STORE_LINING  # the room inside
+STEEL_T = SB1 = None  # no steel beam since the roof became concrete. The sheets still ask
 
 # ---- the tank room in its front east corner ----
 _room = PLAN["storage"]["room"]
@@ -90,15 +85,12 @@ TANK_RESERVE = TANK_M3 * (1 - TANK_START / (INLET - TANK_LOW - TANK_WALL))
 PIPES = pipes()
 PUMP = PLAN["pipes"]["pump"]["size"], pump_pipe()  # the pressure pipe from the tank to the road
 SURGE_FUTURE = 2.08  # m above NN2000: the storm surge of the year 2100 in the municipality's rules for water and sewers, 3.5
-assert STEEL_T is None or abs(STEEL_T - (ROOM_OUT[3] - ROOM_WALL / 2)) < 0.02, "the steel beam has to stand in line with the back wall of the tank room, which carries it"
 
 
-def joist_low(t):
-    """The underside of the joists over the storage."""
-    return JOIST_HIGH - FALL * (STORAGE[3] - t) / (STORAGE[3] - STORAGE[1]) - 0.148
+def store_ceiling(t):
+    """The underside of the roof over the storage."""
+    return ROOF_HIGH - FALL * (STORAGE[3] - t) / (STORAGE[3] - STORAGE[1]) - STORE_ROOF
 
-
-STEEL_LOW = joist_low(STEEL_T) + 0.128 - HEB["high"] if _middle else None  # its top is 20 mm under the top of the joists, which rest on a packer on its lower flange
 
 # ---- the posts and beams of the deck; they have to be moved by hand when its outline changes, and `rules` below says so ----
 POSTS = [tuple(q) for q in PLAN["deck"]["posts"]]
@@ -254,9 +246,7 @@ RISE = OUT * SLOPE
 # spans, from the plan
 RIDGE_SPAN = POST_T + 0.10  # from the post in the glass front to the one at the edge of the loft
 LOFT_SPAN = max(HALF + WEST_WALL[2], HALF - EAST_WALL[0]) + 0.20
-_stops = [STORE_FRONT, *([STEEL_T] if _middle else []), STORE_BACK]
-STORE_BAYS = [b - a for a, b in zip(_stops, _stops[1:])]  # the joists over the storage, from support to support
-STORE_SPAN = max(STORE_BAYS)
+STORE_SPAN, STORE_LONG = STORAGE[3] - STORAGE[1] - STORE_WALL, STORAGE[2] - STORAGE[0] - STORE_WALL  # the roof of the storage, from middle to middle of the walls
 DOOR_SPAN = max(b - a for a, b in STORE_DOORS) + 0.10
 DECK_BEAMS = [_carried(q) for q in BEAMS]
 POST_GAP = max(q[0] for q in DECK_BEAMS)
@@ -266,25 +256,33 @@ HEADER_SPAN = EAST_WALL[0] - WEST_WALL[2] + 0.10  # over the opening between the
 STEM = (EPS_LOW if JOINED else STORE_TOP) - STORE  # so high the earth stands behind the back wall of the storage
 
 
-def steel(name, span, wide, dead, live, limit):
-    """A steel beam in S355 on two supports. Bending, shear and sag."""
-    design, usual = (1.2 * dead + 1.5 * live) * wide + 1.2 * HEB["kg"] / 100, (dead + live) * wide + HEB["kg"] / 100
-    bend = design * span**2 / 8 * 1e6 / HEB["bend"] / (355 / 1.05)
-    shear = design * span / 2 * 1e3 / HEB["shear"] / (355 / 1.05 / math.sqrt(3))
-    sag = 5 * usual * (span * 1e3) ** 4 / (384 * 210000 * HEB["stiff"])
-    return {"name": name, "size": f"{HEB_NAME} S355", "span": span, "load": design, "bend": bend, "shear": shear, "sag": sag, "limit": span * 1e3 / limit, "ratio": span * 1e3 / sag}
+def slab(name, short, long, thick, dead, live, steel):
+    """A concrete slab in B30 on walls all round, with `steel` in mm2/m at its underside. Moment and sag from the tables for elastic plates, as if the walls of the tank room were not there. Twice the sag, for cracks and creep."""
+    side = (1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
+    moment, curve = np.interp(long / short, side, (0.0479, 0.0627, 0.0755, 0.0862, 0.0948, 0.1017)), np.interp(long / short, side, (0.0443, 0.0616, 0.0770, 0.0906, 0.1017, 0.1106))
+    design, usual, deep = 1.2 * dead + 1.5 * live, dead + 0.6 * live, thick * 1e3 - 41
+    bend = moment * design * short**2 * 1e6 / (steel * 434 * 0.92 * deep)
+    shear = design * short / 2 / (0.035 * min(2.0, 1 + math.sqrt(200 / deep)) ** 1.5 * math.sqrt(30) * deep)
+    sag = 2 * curve * usual * short**4 / (11e6 * thick**3) * 1e3
+    return {"name": name, "size": f"{thick * 1e3:.0f} mm B30, Ø12 c200", "span": short, "load": design, "bend": bend, "shear": shear, "sag": sag, "limit": short * 1e3 / 250, "ratio": short * 1e3 / sag}
+
+
+def strip(name, span, wide, thick, load, steel):
+    """A strip of the slab that works as a beam over an opening. `load` is in kN/m, `steel` the whole of it in mm2."""
+    deep = thick * 1e3 - 41
+    sag = 2 * 5 * load / 1.35 * (span * 1e3) ** 4 / (384 * 11000 * wide * 1e3 * (thick * 1e3) ** 3 / 12)
+    return {"name": name, "size": f"{wide * 1e3:.0f} x {thick * 1e3:.0f} mm, 4 Ø12", "span": span, "load": load, "bend": load * span**2 / 8 * 1e6 / (steel * 434 * 0.90 * deep), "shear": load * span / 2 / (0.035 * min(2.0, 1 + math.sqrt(200 / deep)) ** 1.5 * math.sqrt(30) * deep * wide),
+            "sag": sag, "limit": span * 1e3 / 300, "ratio": span * 1e3 / sag}
 
 
 _worst = max((beam("Terrassedrager TD1/TD2", (48, 198), "C24", span, wide, DEAD_DECK, LIVE_DECK, 0.8, 250, number=2) for span, wide, _ in DECK_BEAMS), key=lambda c: max(c["bend"], c["shear"], c["sag"] / c["limit"]))
-STEEL_ENDS = STORAGE[0] + 0.04, ROOM_OUT[0] + ROOM_WALL - 0.02  # it lies on the west wall and on the corner of the tank room
-SB1 = steel("Stålbjelke SB1 over boden", (ROOM_OUT[0] + ROOM_WALL / 2) - (STORAGE[0] + STORE_WALL / 2), sum(STORE_BAYS) / 2, DEAD_DECK, LIVE_DECK, 300) if _middle else None
+DEAD_SLAB = 25 * STORE_ROOF + 0.5  # the slab with the deck on it
 CHECKS = [
     beam("Sperre, stue (veggsvill - mønedrager)", (48, 198), "C24", OUT - 0.10, 0.6, DEAD_ROOF, SNOW, 0.9, 200),
     beam("Mønedrager stue", (140, 405), "GL30c", RIDGE_SPAN, OUT, DEAD_ROOF + 0.1, SNOW, 0.9, 300, 0.8),
     beam("Bjelkelag hems", (48, 148), "C24", LOFT_SPAN, 0.4, DEAD_LOFT, LIVE_LOFT, 0.8, 250),
-    beam("Taktro-/terrassebjelker over bod", (48, 148), "C24", STORE_SPAN, 0.3, DEAD_DECK, LIVE_DECK, 0.8, 250),
-    beam("Drager over boddører", (90, 180), "GL30c", DOOR_SPAN, STORE_BAYS[0] / 2 + 0.145, DEAD_DECK, LIVE_DECK, 0.8, 300, 0.8),
-    *([SB1] if SB1 else []),
+    slab("Betongdekke over boden", STORE_SPAN, STORE_LONG, STORE_ROOF, DEAD_SLAB, LIVE_DECK, 565),
+    strip("Stripe i dekket over boddører", DOOR_SPAN, 0.6, STORE_ROOF, (1.2 * DEAD_SLAB + 1.5 * LIVE_DECK) * 0.4 * STORE_SPAN, 452),
     beam("Terrassebjelker ellers", (48, 148), "C24", DECK_SPAN, 0.6, DEAD_DECK, LIVE_DECK, 0.8, 250),
     _worst,
     beam("Kantbjelke mellom ytre stolper", (48, 198), "C24", EDGE_SPAN, 0.80, DEAD_DECK, LIVE_DECK, 0.8, 250, number=2),
@@ -314,8 +312,6 @@ COLUMNS = [("Stolpe P1 i glassfront", "140x140 GL30c", POST_FRONT, column(140, 1
            ("Stolpe P3 under bjelke HB1", "90x90 GL30c", HEADER_END, column(90, 90, CEILING, HEADER_END))]
 
 
-STEEL_END = SB1["load"] * SB1["span"] / 2 if SB1 else 0.0  # kN from the steel beam on the corner of the tank room
-CORNER_WALL = STEEL_END / (1.0 * (ROOM_WALL + 2 * STORE_SLAB)) + 1.2 * 25 * (ROOM_WALL * (STORE_TOP - STORE) / (ROOM_WALL + 2 * STORE_SLAB) + STORE_SLAB)  # kPa under the plate there, spread over a metre of wall
 UPLIFT = 10.0 * max(SURGE_FUTURE + SEA_LEVEL - TANK_LOW, 0) * (TANK[2] - TANK[0]) * (TANK[3] - TANK[1])  # kN on an empty tank when the sea stands at that level in the room
 POST_WALL = POST_FRONT / (2 * (SLAB - STORE) + 0.14) / 0.7 + 1.2 * 25 * (STORE_WALL * (SLAB - STORE) / 0.7 + STORE_SLAB)  # kPa under the storage where the post P1 stands on its back wall
 
@@ -342,7 +338,7 @@ def ring_area(ring):
 AREA = {"inside": 2 * HALF * LONG, "outside": 2 * OUT * (LONG + 2 * WALL), "deck": ring_area(DECK_RING), "loft": 2 * HALF * (LONG - LOFT_T),
         "storage": (STORAGE[2] - STORAGE[0] - 2 * STORE_WALL) * (STORAGE[3] - STORAGE[1] - 2 * STORE_WALL - STORE_LINING) - (ROOM[2] - ROOM[0] + ROOM_WALL) * (ROOM[3] - ROOM[1] + ROOM_WALL),
         "tank room": (ROOM[2] - ROOM[0] - 2 * ROOM_LINING) * (ROOM[3] - ROOM[1] - 2 * ROOM_LINING), "storage outside": (STORAGE[2] - STORAGE[0]) * (STORAGE[3] - STORAGE[1])}
-STORE_HIGH = (joist_low(STORE_FRONT) - STORE, joist_low(STORE_BACK) - STORE)  # headroom at the front and at the back
+STORE_HIGH = (store_ceiling(STORE_FRONT) - STORE, store_ceiling(STORE_BACK) - STORE)  # headroom at the front and at the back
 
 
 def way_out(hole):
@@ -558,7 +554,7 @@ def rules(f):
     out.append(("Pressure pipe clear of the posts", not faults, ", ".join(faults), ""))
     near = min((math.hypot(x - a[0] - q * (b[0] - a[0]), t - a[1] - q * (b[1] - a[1])), name) for name, x, t in NUMBERED for a, b in zip(PIPES["annex"][1], PIPES["annex"][1][1:]) for q in np.linspace(0, 1, 50))
     least(f"Pipe from the annex to the post {near[1]}", near[0] - 0.15 - PIPES["annex"][0] / 2, 0.10, "clear of its foundation")
-    most("Joists over the storage, from support to support", STORE_SPAN, 3.0, "48x148; farther apart the storage needs a `beam` in the plan file")
+    least("Room under the roof of the storage, where it is lowest", STORE_HIGH[0], 1.80)
     faults = [f"{side} {h['code']}" for side, h in OPENINGS if h["head"] - h["sill"] < 0.3 or h["to"] - h["from"] < 0.4 or (side in ("west", "east") and not -0.0 <= h["from"] < h["to"] <= LONG) or (side == "back" and not -HALF <= h["from"] < h["to"] <= HALF)]
     for side in ("west", "east", "back"):
         row = sorted(PLAN["openings"][side], key=lambda h: h["from"])

@@ -16,7 +16,7 @@ PLANS = {"plan": (-7.4, -15.6, 6.2, 5.6), "plan-hems": (-4.4, -14.6, 4.4, -2.4),
 SECTION = (-0.201, -17.6, 0.3, 9.6, 9.0)  # the slice: x of the plane, then y0, z0, y1, z1 of the picture, z above the sea
 GLASS, DOORS, BAND, POSTS = (PLAN["front"][k] for k in ("half", "doors", "band", "posts"))  # half the width of the glass front, the top of its doors, the foot of the gable glass, its posts
 ROOF, OVER, RAIL = PLAN["roof"], PLAN["overhang"], PLAN["rail"]
-HEAD = 1.80  # the top of the doors in the storage
+HEAD = 1.80  # the top of the doors in the storage, and the underside of its roof there
 
 
 def roof(x):
@@ -137,24 +137,26 @@ class Builder:
         self.add_mesh(name, verts, faces, mat, uvs)
 
     def column(self, name, ring, z0, z1, mat, cap=False):
-        """An upright piece with the outline `ring` of (x, t). In one piece, so that no joint shows round a corner."""
-        if self.cut is not None and z0 >= self.cut - 1e-6:
+        """An upright piece with the outline `ring` of (x, t). In one piece, so that no joint shows round a corner. Its foot and its top can follow t."""
+        foot, full = (z if callable(z) else lambda t, z=z: z for z in (z0, z1))
+        cut, n = 99 if self.cut is None else self.cut, len(ring)
+        if min(foot(t) for _, t in ring) >= cut - 1e-6:
             return
-        top, n = z1 if self.cut is None else min(z1, self.cut), len(ring)
+        top = lambda t: min(full(t), cut)
         verts, uvs, faces, run = [], [], [], 0.0
-        for z, order in ((z0, ring), (top, ring[::-1])):
+        for z, order in ((foot, ring), (top, ring[::-1])):
             faces.append(tuple(range(len(verts), len(verts) + n)))
-            verts += [self.f(*self.at(x, t, z)) for x, t in order]
+            verts += [self.f(*self.at(x, t, z(t))) for x, t in order]
             uvs += order
         for a, b in zip(ring, ring[1:] + ring[:1]):
-            long = math.dist(a, b)
+            long, corners = math.dist(a, b), ((a, foot, 0), (b, foot, 1), (b, top, 1), (a, top, 0))
             faces.append(tuple(range(len(verts), len(verts) + 4)))
-            verts += [self.f(*self.at(*p)) for p in ((*a, z0), (*b, z0), (*b, top), (*a, top))]
-            uvs += [(run, z0), (run + long, z0), (run + long, top), (run, top)]
+            verts += [self.f(*self.at(*p, z(p[1]))) for p, z, _ in corners]
+            uvs += [(run + long * far, z(p[1])) for p, z, far in corners]
             run += long
         self.add_mesh(name, verts, faces, mat, uvs)
-        if cap and top < z1:
-            self.add_mesh("cut", [self.f(*self.at(x, t, top + 0.004)) for x, t in ring], [tuple(range(n))], "cut")
+        if cap and any(full(t) > cut for _, t in ring):
+            self.add_mesh("cut", [self.f(*self.at(x, t, cut + 0.004)) for x, t in ring], [tuple(range(n))], "cut")
 
     def place(self, box, back):
         """Boxes given as u from the back edge outward and v along it."""
@@ -479,29 +481,26 @@ class Storage(Builder):
         return STORAGE["walls"][3] + PLAN["deck"]["ring"][PLAN["deck"]["front"][0]][1] > -WALL
 
     def low(self, t):
-        """The underside of the joists, which fall 1:100 towards the sea."""
+        """The underside of the concrete roof, which falls 1:100 towards the sea."""
         return STORAGE["height"] - (STORAGE["walls"][3] - t) / 100
 
     def build(self, ajar):
         x0, t0, x1, t1 = STORAGE["walls"]
-        w, doors, beam, room, low = STORAGE["wall"], STORAGE["doors"], STORAGE.get("beam"), STORAGE.get("room"), self.low
+        w, doors, room, low = STORAGE["wall"], STORAGE["doors"], STORAGE.get("room"), self.low
         back = t1 - w - (STORAGE.get("lining", 0) if self.reaches_in() else 0)
         self.box("storage floor", x0, t0, x1, t1, -0.40, 0.0, "concrete")
         self.box("storage wall", x0, t1 - w, x1, t1, 0, 2.02, "concrete", True)
-        self.box("storage lining", x0 + w, back, x1 - w, t1 - w, 0, 2.02, "fibre cement", True)
+        self.column("storage lining", [(x0 + w, back), (x1 - w, back), (x1 - w, t1 - w), (x0 + w, t1 - w)], 0, low, "fibre cement", True)
         p, q, sill = (*room["door"], room["sill"]) if room else (t0 + w + 0.5, t0 + w + 0.5, 0)
         stops = [x0, *[v for door in doors for v in door], x1]
         for a, b in list(zip(stops[::2], stops[1::2]))[1:-1]:  # between the doors
-            self.box("storage wall", a, t0, b, t0 + w, 0, HEAD, "concrete", True)
+            self.column("storage wall", [(a, t0), (b, t0), (b, t0 + w), (a, t0 + w)], 0, low, "concrete", True)
         a, b = stops[1], stops[-2]  # both front corners, each in one piece with the wall behind it
-        self.column("storage wall", [(x0, t0), (a, t0), (a, t0 + w), (x0 + w, t0 + w), (x0 + w, t1 - w), (x0, t1 - w)], 0, HEAD, "concrete", True)
-        self.column("storage wall", [(b, t0), (x1, t0), (x1, p), (x1 - w, p), (x1 - w, t0 + w), (b, t0 + w)], 0, HEAD, "concrete", True)
-        for a, b, z0, z1 in ((p, q, 0, sill), (q, t1 - w, 0, HEAD), (t0 + w, t1 - w, HEAD, 2.0)):
+        self.column("storage wall", [(x0, t0), (a, t0), (a, t0 + w), (x0 + w, t0 + w), (x0 + w, t1 - w), (x0, t1 - w)], 0, low, "concrete", True)
+        self.column("storage wall", [(b, t0), (x1, t0), (x1, p), (x1 - w, p), (x1 - w, t0 + w), (b, t0 + w)], 0, low, "concrete", True)
+        for a, b, z0, z1 in ((p, q, 0, sill), (p, q, HEAD, low), (q, t1 - w, 0, low)):  # under and over the door of the tank room, and behind it
             if b > a:
-                self.box("storage wall", x1 - w, a, x1, b, z0, z1, "concrete", z1 == HEAD)
-        self.box("storage wall", x0, t0 + w, x0 + w, t1 - w, HEAD, 2.0, "concrete")
-        self.box("storage girder", x0 + 0.02, t0 + 0.055, x1 - 0.02, t0 + 0.145, HEAD, HEAD + 0.18, "wood")
-        self.box("storage fascia", x0, t0 - 0.02, x1, t0 + 0.055, HEAD, HEAD + 0.18, "weathered")
+                self.column("storage wall", [(x1 - w, a), (x1, a), (x1, b), (x1 - w, b)], z0, z1, "concrete", z1 != sill)
         for b, c in doors:
             for u0, u1, z0, z1 in ((b, b + 0.05, 0, HEAD), (c - 0.05, c, 0, HEAD), (b + 0.05, c - 0.05, HEAD - 0.05, HEAD)):
                 self.box("storage frame", u0, t0 - 0.02, u1, t0 + 0.10, z0, z1, "black", True)
@@ -514,21 +513,8 @@ class Storage(Builder):
                 for u, grip in ((b + 0.05, leaf - 0.10), (c - 0.05 - leaf, 0.07)):
                     self.box("storage door", u, t0 - 0.02, u + leaf, t0 + 0.03, 0.02, HEAD - 0.05, "grey boards")
                     self.box("grip", u + grip, t0 - 0.06, u + grip + 0.03, t0 - 0.02, 0.85, 1.10, "metal")
-        if beam:  # an H beam from the west wall to the corner of the tank room, with packers on its lower flange for the joists
-            t, end = beam["at"], room["walls"][0] + room["wall"] / 2 if room else x1 - w / 2
-            foot = low(t) + 0.128 - 0.18
-            self.box("storage beam", x0 + w / 2, t - 0.09, end, t + 0.09, foot, foot + 0.014, "steel")
-            self.box("storage beam", x0 + w / 2, t - 0.004, end, t + 0.004, foot + 0.014, foot + 0.18, "steel")
-            for near in (t - 0.085, t + 0.010):
-                self.box("packer", x0 + w, near, end, near + 0.075, foot + 0.014, low(t), "wood")
         if self.cut is None:
-            stops = [t0 + 0.145, *([beam["at"] - 0.006, beam["at"] + 0.006] if beam else []), back]
-            for k in range(int((x1 - x0 - 0.048) / 0.3) + 1):
-                x = x0 + 0.024 + 0.3 * k
-                for a, b in zip(stops[::2], stops[1::2]):
-                    self.f.beam("storage joist", self.at(x, a, low(a)), self.at(x, b, low(b)), 0.048, 0.148, "wood")
-            middle = (x0 + x1) / 2
-            self.f.beam("storage roof", self.at(middle, t0, low(t0) + 0.148), self.at(middle, t1 - w, low(t1 - w) + 0.148), x1 - x0, 0.018, "wood")
+            self.column("storage roof", [(x0, t0), (x1, t0), (x1, t1 - w), (x0, t1 - w)], low, lambda t: low(t) + STORAGE["roof"], "concrete")
             for x, t in STORAGE["lamps"]:
                 self.box("storage lamp", x - 0.6, t - 0.04, x + 0.6, t + 0.04, low(t) - 0.03, low(t), "lamp")
         if room:
@@ -543,10 +529,8 @@ class Storage(Builder):
         w, c, e, low = STORAGE["wall"], room["wall"], room["lining"], self.low
         (x_out, t_out), (p, q), sill = room["walls"], room["door"], room["sill"]
         a0, b0, a1, b1 = x_out + c, t0 + w, x1 - w, t_out - c  # inside the concrete
-        self.box("tank room wall", x_out, b0, a0, t_out, 0, 2.0, "concrete", True)
-        self.box("tank room wall", a0, b1, a1, t_out, 0, HEAD, "concrete", True)
-        self.box("storage girder", a0, b1 + 0.05, a1, t_out - 0.05, HEAD, 2.0, "wood")  # the sill the joists lie on, and what closes the gaps between them
-        top = low(b0) - 0.02
+        self.column("tank room wall", [(x_out, b0), (a0, b0), (a0, b1), (a1, b1), (a1, t_out), (x_out, t_out)], 0, low, "concrete", True)
+        top = low(b0) - 0.05  # insulation under the concrete, so that the room keeps free of frost
         for box in ((a0, b0, a0 + e, b1), (a0 + e, b1 - e, a1, b1), (a0 + e, b0, a1, b0 + e), (a1 - e, b0 + e, a1, p), (a1 - e, q, a1, b1 - e)):
             self.box("tank room lining", *box, 0, top, "fibre cement", True)
         self.box("tank room ceiling", a0, b0, a1, b1, top, top + 0.012, "fibre cement")
