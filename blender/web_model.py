@@ -22,6 +22,7 @@ from mathutils.bvhtree import BVHTree
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import new_cabin  # noqa: E402
+import new_site  # noqa: E402
 
 args = argparse.ArgumentParser()
 args.add_argument("--job", required=True)
@@ -47,12 +48,12 @@ SPECIAL = {*TREES, *GROUND, WATER, FAR}
 tagged = {o for objects in parts.values() for o in objects}
 others = [o for o in scene.objects if o.type == "MESH" and o not in SPECIAL and o not in tagged]
 NEXT_DOOR = [o for o in others if o.name.startswith("next door")]
-points = {k: np.array(v) for k, v in json.loads((HERE / "site.json").read_text())["points"].items()}
+points = {k: np.array(v) for k, v in json.loads((HERE / "site.json").read_text())["points"].items()} | new_site.corners()
 across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
 out_to_sea = np.array([-across[1], across[0]])
 SEA = float((points["FNE"] - points["MN"])[:2] @ out_to_sea) - new_cabin.WALL
 edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])  # along the front of the deck
-DECK, FLOOR, STORE = new_cabin.levels(3.62, points["T1"][2], new_cabin.PLAN["deck"]["lift"])
+DECK, FLOOR, STORE = new_cabin.levels(new_site.TODAY_FLOOR, points["T1"][2], new_cabin.PLAN["deck"]["lift"])
 # what each group is made of, and which version of the new cabin stands there while its light is worked out
 GROUPS = {
     "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"], "whole"), "site": ([o for o in others if o not in NEXT_DOOR], "whole"), "neighbour": (NEXT_DOOR, "whole"),
@@ -159,7 +160,10 @@ def split(obj, wanted, name):
 
 ROOMS = [Vector((*(points["MN"][:2] + across * x + out_to_sea * (SEA - t)), FLOOR + high)) for x, t, high in
          [(*room["label"], 1.5) for room in new_cabin.PLAN["rooms"]] + [(0, 9, new_cabin.LOFT["floor"] + 0.7), (0, 3, 3.0)]]
-ROOMS.append(Vector((*(points["T3"][:2] + edge * 3.6 + np.array([edge[1], -edge[0]]) * 1.3), STORE + 1.3)))  # and the storage
+_store, _tank = new_cabin.STORAGE, new_cabin.STORAGE["room"]
+_middle = (_store["walls"][1] + _store["wall"] + _tank["walls"][1]) / 2  # and under the deck: both sides of the big room, the part behind the tank room, and the tank room
+ROOMS += [Vector((*(points["T3"][:2] + edge * x + np.array([edge[1], -edge[0]]) * t), STORE + 1.4)) for x, t in
+          ((2.2, _middle), (4.6, _middle), (3.4, 3.9), (6.7, 3.75), ((_tank["walls"][0] + _store["walls"][2]) / 2, 1.1))]
 
 
 def tidy(obj):

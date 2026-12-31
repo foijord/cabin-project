@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 import new_cabin as nc
+import new_site
 
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
@@ -181,14 +182,13 @@ def light_in_rooms(origin, across, inland, floor):
     return out
 
 
-points = {k: np.array(v, float) for k, v in site["points"].items()}
+points = {k: np.array(v, float) for k, v in site["points"].items()} | new_site.corners()
 across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
 to_sea = np.array([-across[1], across[0]])
 edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])
 sea = float((points["FNE"] - points["MN"])[:2] @ to_sea) - nc.WALL
-deck, floor, store = nc.levels(3.62, points["T1"][2], nc.PLAN["deck"]["lift"])
+deck, floor, store = nc.levels(new_site.TODAY_FLOOR, points["T1"][2], nc.PLAN["deck"]["lift"])
 own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
-wall = float((points["FNE"] - points["MN"])[:2] @ to_sea)
 model = {
     "gain": {name: gain(name) for name in jobs},
     "shapes": pack.items,
@@ -197,8 +197,11 @@ model = {
               "half": nc.HALF, "long": nc.LONG, "wall": nc.WALL, "loft": nc.LOFT, "slope": nc.SLOPE, "ridge": nc.RIDGE, "ceiling": nc.CEILING, "rooms": nc.PLAN["rooms"]},
     # the storage's axes start at the west corner of the deck's front edge
     "storage": {"origin": points["T3"][:2].tolist(), "across": edge.tolist(), "inland": [float(edge[1]), float(-edge[0])], "floor": store, **{k: nc.STORAGE[k] for k in ("walls", "wall", "height")}},
+    # the pipes and the tank, which the page can show through the ground
+    "pipes": [{"kind": kind.split()[0], "thick": thick, "run": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for x, t, z in run]} for kind, thick, run in new_site.pipe_lines()],
+    "tank": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for z in (new_site.STORE + 0.02, new_site.STORE + nc.STORAGE["room"]["high"]) for x, t in ((new_site.TANK[0], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[3]), (new_site.TANK[0], new_site.TANK[3]))],
     # the outline of the deck, as in build_scene.py
-    "deck": [own(nc.OUT, wall), *[points[k][:2].tolist() for k in ("T0", "T1", "T2", "T3")], *site["terrace_west"], own(-6.3, wall - 1.3), own(-nc.OUT, wall - 1.3), own(-nc.OUT, wall)],
+    "deck": [[float(v) for v in new_site.world(*p)] for p in new_site.DECK_RING],
 }
 if (RAW / "cabin-in.npz").exists():
     model["cabin"]["light"] = light_in_rooms(np.array(own(0, sea)), across, -to_sea, floor)

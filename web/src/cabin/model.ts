@@ -29,6 +29,9 @@ export interface Model {
   shapes: Record<string, Shape>;
   cabin: Axes & { deck: number; half: number; long: number; wall: number; loft: { from: number; floor: number }; slope: number; ridge: number; ceiling: number; rooms: Room[]; light?: number[] };
   storage: Axes & { walls: [number, number, number, number]; wall: number; height: number };
+  /** Pipes as lines of points, with how thick they are drawn, and the eight corners of the sewage tank. */
+  pipes: { kind: string; thick: number; run: number[][] }[];
+  tank: number[][];
   deck: [number, number][];
   above: { near: number[]; wide: number[] };
   trees: { turns: number; kinds: [number, number, number, number][]; stand: number[][] };

@@ -1,0 +1,308 @@
+"""Where the new cabin stands, and the ground and the deck round it. The 3D model and the drawings both use this, so they show the same thing.
+
+Axes as in new_cabin.json: x across (east is plus), t inland from the inside of the sea front. Heights are in metres above the finished floor.
+`world(x, t)` gives metres east and north of the address point.
+"""
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+import new_cabin as nc
+
+ROOT = Path(__file__).resolve().parents[1]
+site = json.loads((ROOT / "blender/site.json").read_text())
+P = {k: np.array(v, float) for k, v in site["points"].items()}
+scene = json.loads((ROOT / "web/public/data/scene.json").read_text())
+grid = scene["terrain"]
+E0, N0 = scene["property"]["easting"], scene["property"]["northing"]
+_raw = np.fromfile(ROOT / "web/public/data/terrain.bin", "<f4").reshape(grid["height"], grid["width"])[::-1]
+LAND = np.where(np.isfinite(_raw), _raw, -0.7)
+SHORE = dict(np.load(ROOT / "blender/shore.npz"))  # the shore as two of the photos show it: the steps, the rock and the stones there are finer than the national data. For the pictures only
+SURVEY = dict(np.load(ROOT / "blender/ground.npz")) if (ROOT / "blender/ground.npz").exists() else None  # its edges are 0
+W0, S0 = grid["westCellCenterEasting"] - E0, grid["southCellCenterNorthing"] - N0
+ACROSS = (P["MNE"] - P["MNW"])[:2] / np.linalg.norm((P["MNE"] - P["MNW"])[:2])
+TO_SEA = np.array([-ACROSS[1], ACROSS[0]])
+_front = float((P["FNE"][:2] - P["MN"][:2]) @ TO_SEA) - nc.WALL
+ORIGIN = P["MN"][:2] + TO_SEA * _front
+
+TODAY_FLOOR = site["floor"]  # today's floor above the sea, from the photos
+_deck, FLOOR, _store = nc.levels(TODAY_FLOOR, float(P["T1"][2]), nc.PLAN["deck"]["lift"])
+SEA_LEVEL = -FLOOR  # NN2000, good to about 0.1 m until it is measured
+DECK, STORE = round(_deck - FLOOR, 3), round(_store - FLOOR, 3)
+GRADE = -0.300  # the ground along the walls
+PAVING = -0.030  # the paving by the doors
+CABIN = (-nc.OUT, -nc.WALL, nc.OUT, nc.LONG + nc.WALL)
+DECK_RING = [tuple(p) for p in nc.PLAN["deck"]["ring"]]
+CORNER, _east = (DECK_RING[k] for k in nc.PLAN["deck"]["front"])  # the ends of the front edge
+STORAGE = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(nc.STORAGE["walls"]))  # x0, t0, x1, t1 outside
+STORE_DOORS = [tuple(round(v + CORNER[0], 3) for v in door) for door in nc.STORAGE["doors"]]
+assert CORNER[1] == _east[1], "the front of the deck has to be square with the cabin"
+LAWN = STORE - 0.07
+_room = nc.STORAGE.get("room")  # the room for the sewage tank, in the front east corner of the storage
+if _room:
+    ROOM = (CORNER[0] + _room["walls"][0] + _room["wall"], STORAGE[1] + nc.STORAGE["wall"], STORAGE[2] - nc.STORAGE["wall"], CORNER[1] + _room["walls"][1] - _room["wall"])  # inside its concrete walls
+    ROOM_DOOR = tuple(round(v + CORNER[1], 3) for v in _room["door"])  # along t, in the east wall
+    TANK = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(_room["tank"]))
+    YARD = STORAGE[2] + _room["yard"], ROOM_DOOR[1] + 0.12  # the level ground outside its door goes so far east and so far inland
+BANK = nc.PLAN["bank"]
+PARCEL = [(a - scene["property"]["x"], b - scene["property"]["z"]) for a, b in scene["teig"]["polygons"][0]["exterior"][:-1]]  # the plot; in the file its last corner is the first one again
+
+
+def world(x, t):
+    x, t = np.asarray(x, float), np.asarray(t, float)
+    return ORIGIN[0] + ACROSS[0] * x - TO_SEA[0] * t, ORIGIN[1] + ACROSS[1] * x - TO_SEA[1] * t
+
+
+def own(px, py):
+    dx, dy = np.asarray(px, float) - ORIGIN[0], np.asarray(py, float) - ORIGIN[1]
+    return dx * ACROSS[0] + dy * ACROSS[1], -(dx * TO_SEA[0] + dy * TO_SEA[1])
+
+
+def corners():
+    """The named corners of the terrace, moved to where the new deck has them. For the parts of the model that know today's terrace by these names."""
+    west, east = nc.PLAN["deck"]["front"]
+    spots = {"T0": DECK_RING[max(east - 2, 0)], "T1": DECK_RING[east - 1], "T2": DECK_RING[east], "T3": DECK_RING[west]}
+    return {name: np.array([*(float(v) for v in world(*p)), P[name][2]]) for name, p in spots.items()}
+
+
+def _between(a, west, south, cell, px, py):
+    c, r = (np.asarray(px, float) - west) / cell, (np.asarray(py, float) - south) / cell
+    c0, r0 = np.clip(np.floor(c).astype(int), 0, a.shape[1] - 2), np.clip(np.floor(r).astype(int), 0, a.shape[0] - 2)
+    u, v = np.clip(c - c0, 0, 1), np.clip(r - r0, 0, 1)
+    return (a[r0, c0] * (1 - u) + a[r0, c0 + 1] * u) * (1 - v) + (a[r0 + 1, c0] * (1 - u) + a[r0 + 1, c0 + 1] * u) * v
+
+
+def national(px, py):
+    """Height above the sea in the national data from 2013, at metres east and north of the address point."""
+    return _between(LAND, W0, S0, 0.5, px, py)
+
+
+def surveyed(px, py):
+    """How much a survey of the plot lies above the national data, 0 where nothing is measured. See ground.py."""
+    return _between(SURVEY["shift"], float(SURVEY["west"]), float(SURVEY["south"]), float(SURVEY["cell"]), px, py) if SURVEY else np.zeros(np.shape(px))
+
+
+def shore(px, py):
+    """How much the shore lies above the national data."""
+    return _between(SHORE["shift"], float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py)
+
+
+def within_shore(px, py):
+    """1 inside the grid of `shore`, 0 outside it."""
+    s, (h, w) = SHORE, SHORE["shift"].shape
+    return ((px > s["west"]) & (px < s["west"] + (w - 1) * s["cell"]) & (py > s["south"]) & (py < s["south"] + (h - 1) * s["cell"])) * 1.0
+
+
+def today(x, t):
+    """Height of today's ground."""
+    p = world(x, t)
+    return national(*p) + surveyed(*p) + SEA_LEVEL
+
+
+def away(x, t, box):
+    x0, t0, x1, t1 = box
+    return np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(t0 - t, t - t1), 0))
+
+
+def beside(x, t, ring):
+    """How far a point is from an area, 0 inside it."""
+    x, t = np.asarray(x, float), np.asarray(t, float)
+    off, within = np.full(x.shape, np.inf), np.zeros(x.shape, bool)
+    for (ax, at), (bx, bt) in zip(ring, [*ring[1:], ring[0]]):
+        s = np.clip(((x - ax) * (bx - ax) + (t - at) * (bt - at)) / ((bx - ax) ** 2 + (bt - at) ** 2), 0, 1)
+        off = np.minimum(off, np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at)))
+        if at != bt:
+            within ^= ((at > t) != (bt > t)) & (x < ax + (t - at) * (bx - ax) / (bt - at))
+    return np.where(within, 0.0, off)
+
+
+def _by_the_boundary():
+    """On a grid of 0.1 m round the cabin: how low the ground can go with a slope that starts just inside the boundary, and how far away the boundary is, less than 0 outside the plot."""
+    ring = np.array([*PARCEL, PARCEL[0]])
+    assert (np.hypot(*np.diff(ring, axis=0).T) > 0).all(), "the plot has a corner twice"
+    x, t = own(*np.concatenate([a + (b - a) * np.arange(0, 1, 0.1 / max(np.hypot(*(b - a)), 0.1))[:, None] for a, b in zip(ring, ring[1:])]).T)
+    close = (np.abs(x) < 16) & (t > -8) & (t < nc.LONG + 12)
+    x, t = x[close], t[close]
+    gx, gt = np.meshgrid(np.arange(-120, 121) / 10, np.arange(-40, round(nc.LONG * 10) + 81) / 10)
+    high, low, far = today(x, t), [], []
+    for px, pt in zip(gx, gt):
+        off = np.hypot(px[:, None] - x, pt[:, None] - t)
+        low.append((high - BANK["steepest"] * np.maximum(off - BANK["edge"], 0)).max(1))
+        far.append(off.min(1))
+    outside = beside(gx, gt, np.array(own(*np.array(PARCEL).T)).T) > 0
+    return np.where(outside, 99, low), np.where(outside, -1, 1) * np.array(far)
+
+
+FROM_BOUNDARY, TO_BOUNDARY = _by_the_boundary()
+
+
+def to_boundary(x, t):
+    """How far a point near the cabin is inside the boundary of the plot."""
+    return _between(TO_BOUNDARY, -12, -4, 0.1, x, t)
+
+
+_LONG, _WIDE, _TURN = CABIN[3] - CABIN[1], CABIN[2] - CABIN[0], math.pi / 2
+
+
+def _round(x, t):
+    """Where a point outside the cabin belongs on the way round it, from the front west corner. Along a wall it counts in metres, round a corner in radians."""
+    x0, t0, x1, t1 = CABIN
+    a, b = x - np.clip(x, x0, x1), t - np.clip(t, t0, t1)
+    side, back = _LONG + _TURN, _LONG + 2 * _TURN + _WIDE
+    return np.select([(a < 0) & (b == 0), (a < 0) & (b > 0), (a == 0) & (b > 0), (a > 0) & (b > 0), (a > 0) & (b == 0), (a > 0) & (b < 0), (a == 0) & (b < 0)],
+                     [t - t0, _LONG + np.arctan2(b, -a), side + x - x0, side + _WIDE + np.arctan2(a, b), back + t1 - t, back + _LONG + np.arctan2(-b, a), back + side + x1 - x], back + side + _WIDE + np.arctan2(-a, -b))
+
+
+def _out(u, off):
+    """The other way: the point `off` metres straight out from there."""
+    x0, t0, x1, t1 = CABIN
+    ends = np.cumsum([0, _LONG, _TURN, _WIDE, _TURN, _LONG, _TURN, _WIDE, _TURN])
+    k = np.clip(np.searchsorted(ends, u, "right") - 1, 0, 7)
+    s = u - ends[k]
+    angle = np.where(k % 2 == 1, s, 0) + k // 2 * _TURN  # 0 is straight out from the west wall
+    x = np.select([k <= 1, k == 2, k <= 5, k == 6], [x0, x0 + s, x1, x1 - s], x0)
+    t = np.select([k == 0, k <= 3, k == 4], [t0 + s, t1, t1 - s], t0)
+    return x - np.cos(angle) * off, t + np.sin(angle) * off
+
+
+def _beside_walls(t, off):
+    """The level strip along the walls, with a little fall outward. It lies lower under the deck."""
+    return np.interp(t, (-0.3, 2.0), (-0.57, GRADE)) - 0.02 * np.minimum(off, 1.0)
+
+
+def _cut():
+    """How deep the slope behind the cabin cuts into today's ground, by the way round the cabin and the distance from it."""
+    u, off = np.meshgrid(np.arange(0, 2 * (_LONG + _WIDE) + 4 * _TURN + 0.05, 0.05), np.arange(0, 12.01, 0.05), indexing="ij")
+    x, t = _out(np.minimum(u, 2 * (_LONG + _WIDE) + 4 * _TURN - 1e-6), off)
+    old = today(x, t)
+    cut = np.maximum(old - _beside_walls(t, off), 0)
+    for k in range(round(BANK["strip"] / 0.05) + 1, off.shape[1]):
+        up = old[:, k] - old[:, k - 1]
+        rock = up > 1.1 * BANK["rise"] * 0.05  # what already stands steeper than the slope is taken for rock: a short face of 5:1 up to it
+        cut[:, k] = np.maximum(cut[:, k - 1] + np.minimum(up - np.where(rock, 5, BANK["rise"]) * 0.05, 0), 0)
+    return np.where(off > BANK["strip"], np.maximum(cut - 0.04, 0), cut)
+
+
+CUT = _cut()
+
+
+def grade(x, t):
+    """The finished ground: a level strip round the cabin with a slope behind it, the lawn cut down in front of the storage doors."""
+    x, t = np.asarray(x, float), np.asarray(t, float)
+    old = today(x, t)
+    off = away(x, t, CABIN)
+    near = _beside_walls(t, off)
+    down = np.where(off <= BANK["strip"], near, old - _between(CUT, 0, 0, 0.05, off, _round(x, t)))
+    down = np.minimum(old, np.maximum(down, _between(FROM_BOUNDARY, -12, -4, 0.1, x, t)))
+    new = np.where(old > near, down, np.where(t > -0.3, np.maximum(old, near - 0.5 * np.maximum(off - 1.0, 0)), old))
+    for part in nc.PLAN["paving"]:
+        new = np.minimum(new, PAVING - 0.07 + np.where(x < -nc.OUT, 4, 1) * away(x, t, part))  # the west side is rock, which can stand steep
+    x0, t0, x1, t1 = STORAGE
+    side = np.maximum(x0 - x, x - x1)  # filled up beside the storage to just under the beams of the deck
+    fill = DECK - 0.53 - 0.02 * side - 0.5 * np.maximum(side - 1.2, 0) - 0.7 * np.maximum(t0 + 1.05 - t, 0)
+    new = np.where((side > 0) & (t < CABIN[1]) & (t > t0), np.maximum(new, fill), new)
+    new = np.minimum(new, DECK - 0.50 + 4 * np.maximum(beside(x, t, DECK_RING) - 0.15, 0))  # room for the beams of the deck
+    front, east = t0 - t, YARD[0] if _room else x1 + 0.10
+    lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + 0.6 * np.maximum(x - east, 0)
+    new = np.where(front > -0.05, np.minimum(new, lawn), new)
+    if _room:  # by the door of the tank room, with a stone slope of 1:1 up to the lawn behind it
+        new = np.where((x > x1 - 0.1) & (front <= -0.05), np.minimum(new, LAWN + np.hypot(0.6 * np.maximum(x - east, 0), np.maximum(t - YARD[1], 0))), new)
+    return new
+
+
+def stair():
+    """The stair from the deck to the ground: its middle on the edge of the deck, the ways along and out, and (risers, height of one, whole height). There is one tread less than there are risers."""
+    s = nc.PLAN["deck"]["stair"]
+    a, b = np.array(DECK_RING[s["edge"]]), np.array(DECK_RING[(s["edge"] + 1) % len(DECK_RING)])
+    along = (b - a) / np.linalg.norm(b - a)
+    middle, out = a + along * s["at"], np.array([-along[1], along[0]])
+    if beside(*(middle + out * 0.3), DECK_RING) == 0:
+        out = -out
+    drop = DECK - float(grade(*(middle + out * 1.4)))
+    steps = max(1, math.ceil(drop / 0.19))
+    return middle, along, out, steps, drop / steps, drop
+
+
+def pipes():
+    """The sewers as {name: (size, [(x, t, height of the inside of the bottom)])}. They fall evenly, and what is left over goes into the leg called `steep`. All but the main end in another pipe; the main ends in the tank."""
+    plan, out = nc.PLAN["pipes"], {}
+    for q in plan["runs"]:
+        run, leg = [tuple(p) for p in q["run"]], lambda a, b: math.dist(a, b) / plan["fall"]
+        if "into" in q:
+            size, other = out[q["into"]]
+            last = level_on(other, run[-1])
+        else:
+            last = STORE + _room["inlet"]
+        z = [last]
+        for a, b in zip(run[-2::-1], run[:0:-1]):
+            z.append(z[-1] + leg(a, b))
+        z = z[::-1]
+        if "from" in q:
+            z[0] = q["from"]
+            for k in range(q["steep"]):
+                z[k + 1] = z[k] - leg(run[k], run[k + 1])
+        out[q["name"]] = q["size"], [(*p, round(h, 5)) for p, h in zip(run, z)]
+    return out
+
+
+def pump_pipe():
+    """The pressure pipe from the pump to the road as [(x, t, height)]: over the tank and along the wall, then in the ground at the depth in the plan."""
+    q = nc.PLAN["pipes"]["pump"]
+    wall, high = STORAGE[2], STORE + _room["high"] + 0.10
+    out = []
+    for a, b in zip(q["run"], q["run"][1:]):
+        if a[0] < wall < b[0]:
+            out += [(*a, high), (*a, q["out"]), (wall + 0.4, a[1], q["out"])]
+            continue
+        inside = max(a[0], b[0]) < wall
+        steps = 1 if inside else max(1, round(math.dist(a, b)))
+        for k in range(steps):
+            x, t = (a[i] + (b[i] - a[i]) * k / steps for i in (0, 1))
+            out.append((x, t, high if inside else round(float(grade(x, t)) - q["depth"], 3)))
+    x, t = q["run"][-1]
+    return [*out, (x, t, round(float(grade(x, t)) - q["depth"], 3))]
+
+
+def pipe_lines():
+    """Every pipe as (kind, how thick it is drawn, [(x, t, height)]), with the ends that come down from the rooms. For the views that look through the ground."""
+    annex = float(P["AWB"][2]) + 0.31 - FLOOR  # the floor of the annex
+    out = []
+    for name, (size, run) in pipes().items():
+        (x, t, z), up = run[0], size / 2
+        top = {"annex": annex, "stack": 1.5}.get(name, 0.02)
+        out.append(("sewer", size * 0.9, [(x, t, top + up), *((a, b, c + up) for a, b, c in run)]))
+    run = pump_pipe()
+    out.append(("pressure", 0.075, run))
+    dry = [(x + 0.30, t, z) for x, t, z in run if t > -0.5 and x > 4]  # the water comes in the same trench
+    _, t, z = min(dry, key=lambda p: abs(p[1] - 8.6))
+    out.append(("water pipe", 0.06, [q for q in dry[::-1] if q[1] >= t] + [(2.9, t, z), (2.9, t, 0.02)]))
+    return out
+
+
+def level_on(run, p):
+    """The height of a pipe at the point of it nearest to p."""
+    best = (9e9, 0.0)
+    for a, b in zip(run, run[1:]):
+        s = np.clip(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / max((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, 1e-9), 0, 1)
+        best = min(best, (math.hypot(p[0] - a[0] - s * (b[0] - a[0]), p[1] - a[1] - s * (b[1] - a[1])), a[2] + s * (b[2] - a[2])))
+    assert best[0] < 0.02, f"a pipe ends {best[0]:.2f} m beside the one it should go into, at {p}"
+    return float(best[1])
+
+
+def rails():
+    """The railings of the deck as lines of corners, with a gap for the stair."""
+    s, count = nc.PLAN["deck"]["stair"], len(DECK_RING)
+    lines = []
+    for run in nc.PLAN["deck"]["rails"]:
+        line = [np.array(DECK_RING[run[0]])]
+        for k, n in zip(run, run[1:]):
+            a, b = np.array(DECK_RING[k]), np.array(DECK_RING[n])
+            if k == s["edge"] and n == (k + 1) % count:
+                u = (b - a) / np.linalg.norm(b - a)
+                lines.append([*line, a + u * (s["at"] - s["width"] / 2)])
+                line = [a + u * (s["at"] + s["width"] / 2)]
+            line.append(b)
+        lines.append(line)
+    return lines

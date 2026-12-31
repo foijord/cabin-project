@@ -1,7 +1,8 @@
-"""Puts names and sizes on the pictures of the new cabin: the three floor plans on one sheet, or the slice through it.
+"""Puts names and sizes on the pictures of the new cabin: the three floor plans on one sheet, the slice through it, or the pipes in the ground.
 
 uv run --no-project --with pillow --with numpy python blender/label_plan.py PLAN.png HEMS.png STORAGE.png OUT.png
 uv run --no-project --with pillow --with numpy python blender/label_plan.py SECTION.png OUT.png
+uv run --no-project --with pillow --with numpy python blender/label_plan.py pipes.png OUT.png            (with pipes-only.png and pipes.json beside it)
 """
 import json
 import subprocess
@@ -9,11 +10,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import new_cabin as nc
+import new_site
 
-P = {k: np.array(v[:2]) for k, v in json.loads((Path(__file__).resolve().parent / "site.json").read_text())["points"].items()}
+P = {k: np.array(v[:2]) for k, v in json.loads((Path(__file__).resolve().parent / "site.json").read_text())["points"].items()} | {k: v[:2] for k, v in new_site.corners().items()}
 TODAY = {k: v[2] for k, v in json.loads((Path(__file__).resolve().parent / "site.json").read_text())["points"].items()}  # heights above the sea
 across = (P["MNE"] - P["MNW"]) / np.linalg.norm(P["MNE"] - P["MNW"])
 inland = np.array([across[1], -across[0]])
@@ -107,15 +109,15 @@ def plans(plan, hems, storage, out):
     left, right = Sheet(plan, "plan", scale), Sheet(hems, "plan-hems", scale)
     for room in nc.PLAN["rooms"]:
         left.label(*room["label"], [room["name"], f"{area(room['ring']):.1f} m²"], room.get("size", 0.30))
-    left.label(-1.6, -3.4, ["Deck", "storage below"])
+    left.label(-0.8, -2.9, ["Deck", "storage and tank room below"])
     left.label(-5.35, 2.9, ["Paved corner"], 0.24)
     left.arrow((5.35, 6.4), (3.55, 6.4))
     left.label(4.9, 5.75, ["Front door"], 0.26)
     left.arrow((3.6, 13.75), (3.6, 14.35))
     left.label(2.35, 14.05, ["To the parking"], 0.24)
     left.label(-0.5, 4.55, ["Ladder to the hems"], 0.20)
-    left.measure((-4.15, -nc.WALL), (-4.15, nc.LONG + nc.WALL), "12.7 m", (0, 3.6))
-    left.measure((-nc.OUT, 13.0), (nc.OUT, 13.0), "6.8 m", (-0.9, 0))
+    left.measure((-4.15, -nc.WALL), (-4.15, nc.LONG + nc.WALL), f"{nc.LONG + 2 * nc.WALL:.1f} m", (0, 3.6))
+    left.measure((-nc.OUT, 13.0), (nc.OUT, 13.0), f"{2 * nc.OUT:.1f} m", (-0.9, 0))
     left.arrow((0.4, -4.95), (0.4, -5.75), INK)
     left.label(1.15, -5.35, ["Sea"], 0.28)
 
@@ -130,24 +132,31 @@ def plans(plan, hems, storage, out):
 
     below = Sheet(storage, "plan-storage", scale)
     x0, t0, x1, t1 = nc.STORAGE["walls"]
-    west = json.loads((Path(__file__).resolve().parent / "site.json").read_text())["terrace_west"]
-    corners = [(nc.OUT, -nc.WALL), *[(float((p - P["MN"]) @ across), float((p - P["MN"]) @ inland) + SEA) for p in [P[n] for n in ("T0", "T1", "T2", "T3")] + [np.array(p[:2]) for p in west]]]
+    corners = new_site.DECK_RING
     mask = Image.new("L", below.image.size, 0)
     ImageDraw.Draw(mask).polygon([below.at(*p) for p in corners], fill=255)  # everything under the deck
+    ImageDraw.Draw(mask).polygon([below.at(*p) for p in ((-nc.OUT, -nc.WALL), (nc.OUT, -nc.WALL), (nc.OUT, 9), (-nc.OUT, 9))], fill=255)  # and under the cabin
     ImageDraw.Draw(mask).polygon([below.at(*deck_edge(*p)) for p in ((x0, -0.01), (x1, -0.01), (x1, t1), (x0, t1))], fill=0)  # but not the room
     below.image.paste(Image.new("RGB", below.image.size, (193, 180, 160)), (0, 0), mask)
     below.pen = ImageDraw.Draw(below.image, "RGBA")
     for a, b in zip(corners, corners[1:]):
         below.dashes(a, b, INK, 0.03, 0.3)
-    w = nc.STORAGE["wall"]
-    inside = x1 - x0 - 2 * w, t1 - w - t0 - 0.14
-    below.label(*deck_edge(3.45, 1.12), ["Storage", f"{inside[0] * inside[1]:.0f} m², {nc.STORAGE['height']:.2f} m high"], 0.28)
-    below.label(*deck_edge(3.65, 2.73), ["Kayak, 5 m"], 0.2)
+    below.dashes((-nc.OUT, -nc.WALL), (nc.OUT, -nc.WALL), INK, 0.03, 0.3)  # the front of the cabin above
+    w, room = nc.STORAGE["wall"], nc.STORAGE["room"]
+    (rx, rt), (p, q) = room["walls"], room["door"]
+    inside = (x1 - x0 - 2 * w) * (t1 - t0 - 2 * w - nc.STORAGE["lining"]) - (x1 - w - rx) * (rt - t0 - w)
+    lined = 2 * room["lining"]
+    tank_room = (x1 - w - rx - room["wall"] - lined) * (rt - room["wall"] - t0 - w - lined)
+    below.label(*deck_edge(3.4, 2.7), ["Storage", f"{inside:.0f} m², {nc.STORAGE['height'] - (t1 - t0) / 100:.2f}–{nc.STORAGE['height']:.2f} m high"], 0.28)
+    below.label(*deck_edge((rx + room["wall"] + x1 - w) / 2, 1.05), ["Tank room", f"{tank_room:.1f} m²"], 0.2)
+    kayak = next(i["box"] for i in nc.STORAGE["furniture"] if i.get("name") == "kayak")
+    below.label(*deck_edge(4.3, (kayak[1] + kayak[3]) / 2), [f"Kayak, {kayak[2] - kayak[0]:.0f} m"], 0.2)
     for a, b in nc.STORAGE["doors"]:
         below.label(*deck_edge((a + b) / 2, -0.45), [f"Doors {b - a:.1f} m"], 0.2)
+    below.label(*deck_edge(x1 + 0.72, (p + q) / 2 - 0.25), ["Own door"], 0.2)
 
     top, gap = round(0.95 * scale), round(0.35 * scale)
-    sheet = Image.new("RGB", (left.image.width + gap + right.image.width, top + left.image.height), (255, 255, 255))
+    sheet = Image.new("RGB", (left.image.width + gap + max(right.image.width, below.image.width), top + left.image.height), (255, 255, 255))
     sheet.paste(left.image, (0, top))
     sheet.paste(below.image, (left.image.width + gap, top))
     drop = round((left.y1 - right.y1) * scale)  # the two plans line up
@@ -162,7 +171,7 @@ def plans(plan, hems, storage, out):
 
 def section(picture, out):
     scale = 100
-    _, floor, store = nc.levels(3.62, TODAY["T1"], nc.PLAN["deck"]["lift"])  # 3.62 is today's floor, as in build_scene.py
+    _, floor, store = nc.levels(new_site.TODAY_FLOOR, TODAY["T1"], nc.PLAN["deck"]["lift"])
     s = Slice(picture, scale, floor)
     low = nc.LOFT["floor"]
     s.label(10.45, 1.75, ["Bedroom 1", f"{nc.CEILING:.2f} m high"], 0.27)
@@ -170,7 +179,8 @@ def section(picture, out):
     s.label(8.5, 3.35, ["Hems", f"{nc.lining(0) - low:.1f} m high in the middle"], 0.27)
     s.label(2.55, 3.05, ["Living room and kitchen", f"{nc.lining(0):.1f} m up to the ridge"], 0.27)
     s.label(-2.35, 0.55, ["Deck", f"{100 * nc.PLAN['deck']['lift']:.0f} cm higher than today's"], 0.25)
-    s.label(-3.55, store - floor - 0.62, ["Storage", f"{nc.STORAGE['height']:.2f} m high, floor level with the lawn"], 0.25)
+    t0, t1 = new_site.STORAGE[1], new_site.STORAGE[3]
+    s.label((t0 + t1) / 2 - 0.1, store - floor + 0.62, ["Storage", f"{nc.STORAGE['height']:.2f} m high, floor level with the lawn"], 0.25)
     s.label(-9.35, 2.9, ["Annex"], 0.22)
     s.label(-9.35, store - floor + 0.62, ["Boathouse"], 0.22)
     s.arrow((15.0, 0.1), (16.0, 0.1))
@@ -184,5 +194,45 @@ def section(picture, out):
     print(out, s.image.size)
 
 
+def pipes(picture, out):
+    """The pipes in the ground laid over the picture of the site, as if you could see through it."""
+    picture = Path(picture)
+    base = Image.open(picture).convert("RGB")
+    only = Image.open(picture.with_name(f"{picture.stem}-only.png")).convert("RGBA")
+    base = Image.blend(base, Image.new("RGB", base.size, (236, 238, 240)), 0.30)  # paler, so the pipes stand out
+    edge = only.getchannel("A").filter(ImageFilter.MaxFilter(5))
+    base.paste(Image.new("RGB", base.size, (255, 255, 255)), (0, 0), edge)
+    base.paste(only.convert("RGB"), (0, 0), only.getchannel("A"))
+    pen, (wide, tall) = ImageDraw.Draw(base, "RGBA"), base.size
+    spots = {k: (x * wide, y * tall) for k, (x, y) in json.loads(picture.with_suffix(".json").read_text()).items()}
+    u = wide / 100
+    room = nc.STORAGE["room"]
+    volume = (room["tank"][2] - room["tank"][0] - 0.02) * (room["tank"][3] - room["tank"][1] - 0.02) * (room["inlet"] - 0.03)
+    notes = {"annex": ((2, -9), ["From the annex", "runs down by itself"]), "kitchen": ((-3, -12), ["Kitchen"]), "bath": ((-15, -15), ["Bathroom"]), "road": ((3, 9), ["Pumped to the road", "and the public sewer"]),
+             "tank": ((15, 9), ["Tank with pump", f"{volume:.2f} m³, in its own room"]), "door": ((-6, 13), ["Own door to the east"])}
+    for name, ((dx, dy), lines) in notes.items():
+        x, y = spots[name]
+        fonts = [font(1.55 * u), *[font(1.3 * u, "Regular") for _ in lines[1:]]]
+        cx, cy = x + dx * u, y + dy * u
+        half, high = max(pen.textlength(text, font=f) for text, f in zip(lines, fonts)) / 2 + 0.7 * u, sum(f.size * 1.3 for f in fonts) / 2 + 0.4 * u
+        cx = min(max(cx, half + u), wide - half - u)
+        pen.line([(x, y), (cx, cy)], fill=INK, width=max(2, round(0.16 * u)))
+        pen.ellipse((x - 0.4 * u, y - 0.4 * u, x + 0.4 * u, y + 0.4 * u), fill=(255, 255, 255), outline=INK, width=max(2, round(0.16 * u)))
+        pen.rounded_rectangle((cx - half, cy - high, cx + half, cy + high), radius=0.5 * u, fill=(255, 255, 255, 242))
+        at = cy - high + 0.3 * u
+        for text, f in zip(lines, fonts):
+            pen.text((cx, at), text, font=f, fill=INK if f is fonts[0] else SOFT, anchor="ma")
+            at += f.size * 1.3
+    x, y = 2 * u, tall - 9.2 * u
+    pen.rounded_rectangle((u, y - 0.9 * u, 31 * u, tall - u), radius=0.5 * u, fill=(255, 255, 255, 242))
+    for color, text in (((201, 101, 44), "Sewage, runs down to the tank"), ((125, 60, 200), "Sewage, pumped under pressure"), ((50, 140, 225), "Drinking water")):
+        pen.line([(x, y + 1.0 * u), (x + 3.5 * u, y + 1.0 * u)], fill=color, width=round(0.75 * u))
+        pen.text((x + 4.5 * u, y + 1.0 * u), text, font=font(1.35 * u, "Regular"), fill=INK, anchor="lm")
+        y += 2.6 * u
+    base.save(out)
+    print(out, base.size)
+
+
 if __name__ == "__main__":
-    (section if len(sys.argv) == 3 else plans)(*sys.argv[1:])
+    see_through = len(sys.argv) == 3 and Path(sys.argv[1]).with_suffix(".json").exists()
+    (pipes if see_through else section if len(sys.argv) == 3 else plans)(*sys.argv[1:])

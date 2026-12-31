@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <title>The new cabin</title>
-    <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to look around, pinch or scroll to move, tap a spot to go there, and use the buttons to visit each room, the loft, the storage under the deck, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
+    <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to look around, pinch or scroll to move, tap a spot to go there, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/cabin/style.css" />
   </head>
@@ -12,7 +12,7 @@
     <div id="labels" hidden></div>
     <header>
       <h1>The new cabin</h1>
-      <p>12.7 × 6.8 m, three bedrooms, hems and storage under the deck.</p>
+      <p>12.7 × 6.8 m, three bedrooms and hems. Storage and tank room under the deck.</p>
       <details>
         <summary>About</summary>
         <p>A sketch to look at and talk about, not a survey or a drawing to build from. The light is a sunny afternoon in July.</p>
@@ -21,6 +21,11 @@
     </header>
     <nav aria-label="Places">
       <p id="hint">Drag to look around, pinch or scroll to move, tap a spot to go there</p>
+      <div id="legend" hidden>
+        <span style="--color: #c9602a">Sewage, runs down to the tank</span>
+        <span style="--color: #8040c8">Sewage, pumped</span>
+        <span style="--color: #2f8fe0">Drinking water</span>
+      </div>
       <div id="places"></div>
     </nav>
     <div id="loading" role="status">

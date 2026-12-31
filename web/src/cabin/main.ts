@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { clearGlass, darkGlass, eye, ground, heaven, painted, trees, water, type Brightness, type Shared } from "./looks";
 import { inside, place, Solid, Store, within, type Axes } from "./model";
 import { Mover, type Stand } from "./mover";
+import { pipes } from "./pipes";
 import "./style.css";
 
 type Version = "whole" | "hems" | "rooms";
@@ -175,8 +176,10 @@ async function start() {
     { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44 },
     { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: true }) },
     { id: "deck", name: "Deck", stand: () => at(cabin, [1.0, -1.2, drop + 1.62], [-3.2, -20, -0.6], 84) },
-    { id: "storage", name: "Storage doors", stand: () => at(storage, [5.6, -5.4, 1.6], [3.85, 0.3, 1.75], 80) },
-    { id: "store-in", name: "In the storage", stand: () => at(storage, [1.62, 1.62, 1.55], [4.6, 1.55, 1.05], 96) },
+    { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81) },
+    { id: "store-in", name: "In the storage", stand: () => at(storage, [1.5, 0.75, 1.55], [5.3, 4.3, 0.95], 98) },
+    { id: "tank", name: "Tank room", stand: () => at(storage, [10.6, -1.35, 1.65], [7.3, 1.35, 0.95], 72) },
+    { id: "pipes", name: "Pipes", version: "rooms", stand: () => at(cabin, [18.5, -3.5, 28], [0.2, 1.2, 0], 63, false), upright: 66 },
     { id: "arrival", name: "Front door", stand: () => at(cabin, [9, 18, 3.2], [0.4, 8.6, 1.2], 67) },
     { id: "hall", name: "Hall", stand: () => at(cabin, [2.75, 6.25, 1.6], [0.6, 6.95, 1.35], 94) },
     { id: "living", name: "Living room", stand: () => at(cabin, [2.55, 0.45, 1.6], [-1.3, 5.6, 1.75], 94) },
@@ -207,6 +210,17 @@ async function start() {
     version = which;
     for (const name of Object.keys(groups) as Version[]) groups[name].visible = name === which;
     labels.hidden = which !== "rooms";
+    if (which !== "rooms") see(false);
+  };
+
+  // ---------- the pipes, seen through the ground ----------
+  const plumbing = pipes(model);
+  plumbing.visible = false;
+  scene.add(plumbing);
+  const see = (on: boolean) => {
+    plumbing.visible = on;
+    $("legend").hidden = !on;
+    labels.classList.toggle("pipes", on);
   };
 
   // ---------- names of the rooms, on the view from above ----------
@@ -220,14 +234,29 @@ async function start() {
     labels.append(tag);
     return { tag, size, at: place(cabin, room.label[0], room.label[1], 1.5) };
   });
+  const runs = model.pipes.map((pipe) => pipe.run);
+  const [main, annex, kitchen] = runs;
+  const corner = model.tank[1];
+  const notes: [string, string, number[]][] = [["Tank and pump", "in its own room", corner], ["From the annex", "runs down by itself", annex[0]], ["Kitchen", "", kitchen[0]], ["Bathroom", "", main[0]], ["To the road", "and the public sewer", runs[runs.length - 2].at(-1)!]];
+  const signs = notes.map(([title, more, spot], i) => {
+    const tag = document.createElement("div");
+    tag.className = "sign";
+    const name = document.createElement("b");
+    name.textContent = title;
+    tag.append(name, more);
+    labels.append(tag);
+    return { tag, size: notes.length - i, at: new THREE.Vector3(...(spot as [number, number, number])) };
+  });
   names.sort((a, b) => b.size - a.size); // where there is no space for all, the bigger rooms keep their names
   const placeNames = () => {
     const taken: [number, number, number, number][] = [];
-    for (const { tag, at: spot } of names) {
+    for (const { tag, at: spot } of plumbing.visible ? signs : names) {
       const p = spot.clone().project(camera);
-      const x = ((p.x + 1) / 2) * canvas.clientWidth;
       const y = ((1 - p.y) / 2) * canvas.clientHeight;
       const [w, h] = [tag.offsetWidth / 2 + 1, tag.offsetHeight / 2 + 1];
+      const side = canvas.clientWidth;
+      let x = ((p.x + 1) / 2) * side;
+      if (plumbing.visible && x > 0 && x < side) x = Math.min(Math.max(x, w + 6), side - w - 6); // whole on a narrow screen
       const free = p.z < 1 && taken.every(([tx, ty, tw, th]) => Math.abs(x - tx) > w + tw || Math.abs(y - ty) > h + th);
       if (free) taken.push([x, y, w, h]);
       tag.style.visibility = free ? "visible" : "hidden";
@@ -248,6 +277,7 @@ async function start() {
     mark(spot.id);
     const next = spot.version ?? "whole";
     if (next !== version) await show(next).catch(fail);
+    see(spot.id === "pipes");
     const stand = spot.stand();
     if (spot.upright && canvas.clientWidth < canvas.clientHeight * 0.8) stand.wide = spot.upright;
     mover.go(stand, seconds);
@@ -358,8 +388,11 @@ async function start() {
       shared.reflection.value = nothing; // it cannot be read while it is being drawn
       eye.mirror.value = 1;
       bay.visible = false;
+      const seen = plumbing.visible;
+      plumbing.visible = false;
       renderer.setRenderTarget(reflection);
       renderer.render(scene, virtual);
+      plumbing.visible = seen;
       renderer.setRenderTarget(null);
       shared.reflection.value = reflection.texture;
       eye.mirror.value = 0;
