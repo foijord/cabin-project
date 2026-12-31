@@ -1,0 +1,110 @@
+{
+  "note": "The rooms of the new cabin, in metres. x runs across, from -3.10 inside the west wall to 3.10 inside the east wall. t runs along, from 0 inside the sea front to 12.10 inside the back wall. Boxes are x0, t0, x1, t1. Heights are above the floor. In the storage, x runs along the front edge of the deck from its west corner and t inward from that edge.",
+  "half": 3.1,
+  "long": 12.1,
+  "wall": 0.3,
+  "ceiling": 2.25,
+  "ceiling_lamps": [[2.05, 6.5], [0.4, 7.4], [0.4, 9.2], [2.05, 8.5]],
+  "loft": {"from": 5.65, "floor": 2.45, "window": [-0.55, 0.55, 2.8, 3.55]},
+  "eave": 2.85,
+  "pitch": 24,
+  "rooms": [
+    {"name": "Living room and kitchen", "label": [-0.85, 3.78], "size": 0.28, "ring": [[-3.1, 0], [3.1, 0], [3.1, 5.65], [-3.1, 5.65]]},
+    {"name": "Hall", "label": [1.95, 6.35], "size": 0.27, "ring": [[1.0, 5.75], [3.1, 5.75], [3.1, 7.25], [1.0, 7.25]]},
+    {"name": "Bathroom", "label": [1.72, 8.5], "size": 0.25, "ring": [[1.0, 7.35], [3.1, 7.35], [3.1, 9.6], [1.0, 9.6]]},
+    {"name": "Bedroom 1", "label": [-1.75, 11.0], "size": 0.3, "ring": [[-3.1, 8.8], [-0.2, 8.8], [-0.2, 12.1], [-3.1, 12.1]]},
+    {"name": "Bedroom 2", "label": [-1.5, 7.05], "size": 0.3, "ring": [[-3.1, 5.75], [-0.2, 5.75], [-0.2, 8.7], [-3.1, 8.7]]},
+    {"name": "Bedroom 3", "label": [1.55, 11.35], "size": 0.27, "ring": [[1.0, 9.7], [3.1, 9.7], [3.1, 12.1], [-0.1, 12.1], [-0.1, 10.1], [1.0, 10.1]]},
+    {"name": "Corridor", "label": [0.4, 8.75], "size": 0.19, "ring": [[-0.1, 5.75], [0.9, 5.75], [0.9, 10.0], [-0.1, 10.0]]}
+  ],
+  "partitions": [
+    {"box": [-3.1, 5.65, -0.1, 5.75]},
+    {"box": [0.9, 5.65, 3.1, 5.75]},
+    {"box": [-0.2, 5.75, -0.1, 12.1], "doors": [{"from": 7.8, "to": 8.6, "hinge": "to", "into": -1}, {"from": 8.9, "to": 9.7, "hinge": "from", "into": -1}]},
+    {"box": [-3.1, 8.7, -0.2, 8.8]},
+    {"box": [0.9, 7.25, 1.0, 10.1], "doors": [{"from": 7.45, "to": 8.25, "hinge": "from", "into": 1}]},
+    {"box": [1.0, 7.25, 3.1, 7.35]},
+    {"box": [1.0, 9.6, 3.1, 9.7]},
+    {"box": [-0.1, 10.0, 0.9, 10.1], "doors": [{"from": 0.0, "to": 0.8, "hinge": "from", "into": 1}]}
+  ],
+  "openings": {
+    "west": [
+      {"from": 0.5, "to": 2.6, "sill": 0, "head": 2.1, "split": [1.55]},
+      {"from": 3.35, "to": 4.85, "sill": 1.1, "head": 2.1, "split": [4.1]},
+      {"from": 6.15, "to": 7.45, "sill": 0.95, "head": 2.1},
+      {"from": 10.0, "to": 11.2, "sill": 1.05, "head": 2.1}
+    ],
+    "east": [
+      {"from": 1.05, "to": 2.85, "sill": 0.95, "head": 2.1, "split": [1.95]},
+      {"from": 5.95, "to": 6.85, "sill": 0, "head": 2.1, "door": true},
+      {"from": 8.0, "to": 8.6, "sill": 1.45, "head": 2.1},
+      {"from": 11.05, "to": 11.85, "sill": 1.05, "head": 2.1}
+    ],
+    "back": [
+      {"from": -2.25, "to": -1.05, "sill": 1.05, "head": 2.1},
+      {"from": 1.05, "to": 2.25, "sill": 1.05, "head": 2.1}
+    ]
+  },
+  "ladder": [-0.8, 4.85, -0.2, 5.65],
+  "stove": [1.75, 5.05, 2.2, 5.47],
+  "furniture": [
+    {"kind": "counter", "box": [-3.1, 5.05, -1.55, 5.65], "back": "t+"},
+    {"kind": "counter", "box": [-3.1, 3.05, -2.5, 5.05], "back": "x-"},
+    {"kind": "tall", "box": [-1.55, 5.03, -0.95, 5.65], "back": "t+"},
+    {"kind": "sink", "box": [-2.97, 3.78, -2.6, 4.42]},
+    {"kind": "hob", "box": [-2.4, 5.1, -1.8, 5.56]},
+    {"kind": "table", "box": [-1.75, 0.7, -0.8, 2.8], "height": 0.75},
+    {"kind": "chair", "box": [-2.2, 0.85, -1.76, 1.29], "back": "x-"},
+    {"kind": "chair", "box": [-2.2, 1.53, -1.76, 1.97], "back": "x-"},
+    {"kind": "chair", "box": [-2.2, 2.21, -1.76, 2.65], "back": "x-"},
+    {"kind": "chair", "box": [-0.79, 0.85, -0.35, 1.29], "back": "x+"},
+    {"kind": "chair", "box": [-0.79, 1.53, -0.35, 1.97], "back": "x+"},
+    {"kind": "chair", "box": [-0.79, 2.21, -0.35, 2.65], "back": "x+"},
+    {"kind": "chair", "box": [-1.5, 0.24, -1.06, 0.68], "back": "t-"},
+    {"kind": "chair", "box": [-1.5, 2.82, -1.06, 3.26], "back": "t+"},
+    {"kind": "pendant", "box": [-1.275, 1.2, -1.275, 1.2]},
+    {"kind": "pendant", "box": [-1.275, 2.3, -1.275, 2.3]},
+    {"kind": "rug", "box": [0.75, 0.6, 2.75, 3.35]},
+    {"kind": "sofa", "box": [2.2, 0.75, 3.1, 3.15], "back": "x+", "seats": 3},
+    {"kind": "table", "box": [1.2, 1.4, 1.75, 2.5], "height": 0.4},
+    {"kind": "sofa", "box": [0.85, 3.2, 1.65, 4.0], "back": "t+", "seats": 1},
+    {"kind": "wardrobe", "box": [1.0, 6.87, 2.0, 7.25], "back": "t+", "doors": 2},
+    {"kind": "bench", "box": [2.05, 6.89, 3.05, 7.25], "back": "t+"},
+    {"kind": "basin", "box": [1.9, 7.35, 2.9, 7.8], "back": "t-"},
+    {"kind": "toilet", "box": [2.45, 8.05, 3.1, 8.43], "back": "x+"},
+    {"kind": "shower", "box": [2.2, 8.7, 3.1, 9.6]},
+    {"kind": "washer", "box": [1.0, 9.0, 1.6, 9.6], "back": "t+"},
+    {"kind": "bed", "box": [-2.55, 10.1, -0.95, 12.1], "back": "t+"},
+    {"kind": "nightstand", "box": [-2.98, 11.72, -2.6, 12.1]},
+    {"kind": "nightstand", "box": [-0.9, 11.72, -0.52, 12.1]},
+    {"kind": "wardrobe", "box": [-3.1, 8.8, -1.1, 9.4], "back": "t-", "doors": 4},
+    {"kind": "bed", "box": [-2.3, 5.75, -0.7, 7.75], "back": "t-"},
+    {"kind": "nightstand", "box": [-2.73, 5.75, -2.35, 6.13]},
+    {"kind": "nightstand", "box": [-0.65, 5.75, -0.27, 6.13]},
+    {"kind": "wardrobe", "box": [-3.1, 7.75, -2.5, 8.7], "back": "x-", "doors": 2},
+    {"kind": "bunk", "box": [1.1, 9.7, 3.1, 10.9], "back": "x+"},
+    {"kind": "wardrobe", "box": [-0.1, 11.5, 0.9, 12.1], "back": "t+", "doors": 2}
+  ],
+  "deck": {"lift": 0.25, "thick": 0.22},
+  "storage": {
+    "walls": [0.7, 0.1, 6.5, 3.25],
+    "wall": 0.2,
+    "height": 1.88,
+    "doors": [[1.17, 3.13], [4.07, 6.03]],
+    "furniture": [
+      {"kind": "hull", "name": "kayak", "box": [1.15, 2.44, 6.15, 3.02], "z": [1.38, 1.66], "color": "ceramic", "power": 2.0},
+      {"kind": "hull", "name": "board", "box": [2.95, 2.24, 6.15, 3.02], "z": [0.98, 1.09], "color": "teal", "power": 3.2},
+      {"kind": "hull", "name": "board", "box": [2.8, 2.24, 6.0, 3.02], "z": [0.76, 0.87], "color": "coral", "power": 3.2},
+      {"kind": "brackets", "box": [2.0, 2.4, 5.4, 3.05], "z": [1.36]},
+      {"kind": "brackets", "box": [3.5, 2.25, 5.4, 3.05], "z": [0.96, 0.74]},
+      {"kind": "crate", "box": [3.0, 2.45, 3.7, 2.95]},
+      {"kind": "crate", "box": [3.8, 2.45, 4.5, 2.95]},
+      {"kind": "crate", "box": [4.6, 2.45, 5.3, 2.95]},
+      {"kind": "crate", "box": [1.1, 2.4, 1.95, 2.98]},
+      {"kind": "shelves", "box": [0.9, 0.4, 1.3, 1.6], "back": "x-"},
+      {"kind": "chairs", "box": [5.92, 0.45, 6.3, 1.15]},
+      {"kind": "jackets", "box": [6.18, 1.3, 6.3, 2.2]}
+    ]
+  },
+  "loft_mattresses": [[-2.3, 7.4, -0.3, 8.2], [0.3, 7.4, 2.3, 8.2], [-2.3, 8.7, -0.3, 9.5], [0.3, 8.7, 2.3, 9.5]]
+}

@@ -1,0 +1,221 @@
+:root {
+  color-scheme: light;
+  --paper: rgba(246, 241, 232, 0.94);
+  --ink: #1d2c28;
+  --soft: #4d5d58;
+  --pine: #1e6a52;
+  font: 16px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: #b9cdd6;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+header {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  max-width: min(330px, calc(100vw - 28px));
+  padding: 10px 16px 12px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 10px 30px rgba(28, 44, 40, 0.18);
+  pointer-events: none;
+}
+
+h1 {
+  margin: 0;
+  font: 600 1.5rem/1.15 Palatino, "Palatino Linotype", "Iowan Old Style", Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+header p {
+  margin: 4px 0 0;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+summary {
+  width: fit-content;
+  margin: 0 -10px -8px;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--pine);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+details[open] { pointer-events: auto; }
+
+summary:focus-visible { outline: 3px solid var(--pine); }
+
+details p { overflow-wrap: anywhere; }
+
+nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 0 max(12px, env(safe-area-inset-bottom));
+}
+
+#hint {
+  width: fit-content;
+  max-width: calc(100vw - 28px);
+  margin: 0 auto 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(20, 32, 29, 0.72);
+  color: #fff;
+  font-size: 0.875rem;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+
+#hint.gone { opacity: 0; }
+
+#places {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 14px 4px;
+  scrollbar-width: none;
+}
+
+#places::-webkit-scrollbar { display: none; }
+
+button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.2);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:hover { background: #fff; }
+
+button[aria-pressed="true"] {
+  background: var(--pine);
+  color: #fff;
+}
+
+button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -5px;
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  #places {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  button { min-height: 40px; }
+}
+
+#labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#labels div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--soft);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#labels b {
+  display: block;
+  color: var(--ink);
+}
+
+@media (max-width: 700px) {
+  header { padding: 7px 14px 8px; }
+  h1 { font-size: 1.25rem; }
+  header > p { display: none; }
+  #labels div { padding: 1px 5px; }
+}
+
+#loading, #problem {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: linear-gradient(#e7f0f2, #c5d5da 48%, #7f9c98);
+  text-align: center;
+  transition: opacity 0.7s;
+}
+
+#loading.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading p, #problem p { margin: 0; }
+
+.track {
+  width: min(300px, 70vw);
+  height: 8px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: rgba(29, 44, 40, 0.16);
+  overflow: hidden;
+}
+
+#bar {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pine);
+  transition: width 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

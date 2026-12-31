@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -22,11 +23,13 @@ from mathutils import Vector
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+import new_cabin  # noqa: E402
 import trees  # noqa: E402
 
 args = argparse.ArgumentParser()
-args.add_argument("--variant", choices=["existing", "cleared"], default="existing")
-args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, or terrace; several with commas, and VIEW in --out")
+args.add_argument("--variant", choices=["existing", "cleared", "new"], default="existing", help="as it is, without the main cabin, or with the sketch of the new one")
+args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, or terrace; for the new cabin also storage, storage-inside, arrival, living, rooms, rooms-east, section, plan, plan-hems and plan-storage; several with commas, and VIEW in --out")
+args.add_argument("--lift", type=float, default=new_cabin.PLAN["deck"]["lift"], help="how much higher than today's the deck of the new cabin is, in metres")
 args.add_argument("--when", help="Norwegian summer time, such as 2024-07-21T13:20")
 args.add_argument("--out", required=True)
 args.add_argument("--save", help="also write a .blend file")
@@ -176,9 +179,9 @@ def glass(name="glass"):
     return m.mat
 
 
-def rail_glass():
-    m = Mat("rail glass", rough=0.02)
-    clear, shine = m.node("ShaderNodeBsdfTransparent", Color=(0.86, 0.92, 0.9, 1)), m.node("ShaderNodeBsdfGlossy", Roughness=0.02)
+def rail_glass(name="rail glass", tint=(0.86, 0.92, 0.9)):
+    m = Mat(name, rough=0.02)
+    clear, shine = m.node("ShaderNodeBsdfTransparent", Color=(*tint, 1)), m.node("ShaderNodeBsdfGlossy", Roughness=0.02)
     facing, mixed = m.node("ShaderNodeLayerWeight", Blend=0.5), m.tree.nodes.new("ShaderNodeMixShader")
     m.link(m.math("ADD", 0.04, m.math("MULTIPLY", m.math("POWER", facing.outputs["Facing"], 5), 0.9)), mixed.inputs[0])
     m.link(clear.outputs[0], mixed.inputs[1])
@@ -321,6 +324,9 @@ M = {
     "flags": flagstones(),
     "shore stone": shore_stone(),
 }
+for name, made in new_cabin.materials(Mat, boards, rail_glass, srgb).items():
+    assert name not in M, f"two materials are called {name}"
+    M[name] = made
 
 
 # ---------- geometry ----------
@@ -456,7 +462,16 @@ def gable(f, name, ridge_z, ridge_y, left, right, roof, trim, thick=0.10, board=
 # ---------- buildings ----------
 DECK, FLOOR, PORCH = P["T1"][2], 3.62, P["PP"][2]
 CABIN = Frame(P["MN"], P["MNE"] - P["MNW"])
+EDGE = Frame(P["T3"], P["T2"] - P["T3"])  # x along the front of the deck, y out over the lawn
+# The new cabin. Zoning plan 201108: ridge at most 5.0 m and eaves 3.5 m above the ground, 22-36 degrees.
+NEW = args.variant == "new"
+NEW_WIDE, NEW_LONG = new_cabin.OUT, new_cabin.LONG + 2 * new_cabin.WALL  # half the width, the length, both outside the walls: 75 m2 inside
+LIFT = args.lift if NEW else 0.0
+if NEW:
+    DECK, FLOOR, STORE = new_cabin.levels(FLOOR, DECK, LIFT)  # STORE is the floor of the storage under the deck
 CABIN_LENGTH = -CABIN.local(P["MSW"])[1]
+PAVING = [(-6.4, -5.65, -NEW_WIDE, -1.95), (NEW_WIDE, -8.4, 5.3, -6.5)]  # by the west door, where the porch is today, and by the front door; in CABIN
+PATH = [(4.6, -8.2), (4.7, -12.5), (3.2, -17.6)]  # from the front door to the parking, in CABIN
 
 
 def main_cabin():
@@ -527,6 +542,90 @@ def wing():
     for s in (0.35, 0.62):
         centre = y0 + (y1 - y0) * (s if end > 0 else 1 - s) + 0.6
         f.box("shed door", (north - 0.45, centre - 0.42, 3.5), (north - 0.40, centre + 0.42, 5.15), "white")
+
+
+def new_cabin_ring(out):
+    f, front, wide = CABIN, CABIN.local(P["FNE"])[1], NEW_WIDE + out
+    return [f(wide, front, 0), f(-wide, front, 0), f(-wide, front - NEW_LONG - out, 0), f(wide, front - NEW_LONG - out, 0)]
+
+
+def added(build, *inputs):
+    """What `build` adds to the scene."""
+    old = set(bpy.data.objects)
+    build(*inputs)
+    return [obj for obj in bpy.data.objects if obj not in old]
+
+
+def new_house(cut=None):
+    """The new cabin, or with `cut` only what is below that height above its floor."""
+    return added(new_cabin.Cabin(CABIN, CABIN.local(P["FNE"])[1] - new_cabin.WALL, FLOOR, (add_mesh, gable), cut).build)
+
+
+def storage(ajar, cut=None):
+    """The room under the deck, with its doors open or shut."""
+    return added(new_cabin.Storage(EDGE, 0.0, STORE, (add_mesh, gable), cut).build, ajar)
+
+
+def storage_yard():
+    """Paving in front of the storage doors, and slats beside the storage."""
+    f, (x0, t0, x1, _) = EDGE, new_cabin.STORAGE["walls"]
+    f.box("paving", (0.9, -t0, 0.9), (6.3, 1.25, STORE - 0.05), "flags")
+    if STORE > 1.70:  # the lawn is at about 1.5
+        f.box("paving step", (0.9, 1.25, 0.9), (6.3, 1.62, STORE - 0.21), "flags")
+    for a, b in (((0.02, -t0), (x0, -t0)), ((x1, -t0), f.local(P["T1"][:2] + unit(P["T3"][:2] - P["T1"][:2]) * 0.6))):
+        a, b = f(*a, 0)[:2], f(*b, 0)[:2]
+        length = np.linalg.norm(b - a)
+        add_mesh("skirt", [(*a, 1.2), (*b, 1.2), (*b, DECK - 0.2), (*a, DECK - 0.2)], [(0, 1, 2, 3)], "slats", [(0, 1.2), (length, 1.2), (length, DECK - 0.2), (0, DECK - 0.2)])
+
+
+def deck_body():
+    """The beams and boards of the deck as one closed slab, so that it is solid where it is cut."""
+    ring = [p[:2] for p in terrace_ring()]
+    n = len(ring)
+    add_mesh("deck body", [(*p, z) for z in (DECK - 0.198, DECK - 0.004) for p in ring],
+             [tuple(range(n)), tuple(range(n, 2 * n))] + [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], "cut")
+
+
+def sliced(objects, x):
+    """The objects west of `x` in the cabin's axes, with those that cross it cut off there and the cut filled in dark."""
+    point, out = Vector(CABIN(x, 0, 0)), Vector((*CABIN.x[:2], 0))
+    kept = []
+    for obj in objects:
+        side = [(v.co - point).dot(out) for v in obj.data.vertices]
+        if min(side) > -1e-4:
+            continue
+        if max(side) < 1e-4:
+            kept.append(obj)
+            continue
+        half = obj.copy()
+        half.data = obj.data.copy()
+        half.modifiers.clear()
+        scene.collection.objects.link(half)
+        half.data.materials.append(M["cut"])
+        mesh = bmesh.new()
+        mesh.from_mesh(half.data)
+        bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=1e-4)
+        rim = bmesh.ops.bisect_plane(mesh, geom=[*mesh.verts, *mesh.edges, *mesh.faces], dist=1e-5, plane_co=point, plane_no=out, clear_outer=True)["geom_cut"]
+        rim = [e for e in rim if isinstance(e, bmesh.types.BMEdge)]
+        if rim:
+            for face in bmesh.ops.holes_fill(mesh, edges=rim, sides=0)["faces"]:
+                face.material_index, face.smooth = 1, False
+        mesh.to_mesh(half.data)
+        mesh.free()
+        kept.append(half)
+    return kept
+
+
+def earth(x, y0, y1, low):
+    """The ground where the slice goes through it."""
+    ring = []
+    for y in np.arange(y0, y1, 0.05):
+        p = CABIN(x + 0.002, y, 0)
+        (r, v), (c, u) = (divmod((p[k] - NEAR[k]) * 4 / CELL, 1) for k in (1, 0))
+        corner = near_z[int(r) : int(r) + 2, int(c) : int(c) + 2]
+        ring.append((p[0], p[1], float((1 - v) * ((1 - u) * corner[0, 0] + u * corner[0, 1]) + v * ((1 - u) * corner[1, 0] + u * corner[1, 1]))))
+    ring += [(*p[:2], low) for p in ring[::-1]]
+    add_mesh("earth", ring, [tuple(range(len(ring)))], "earth")
 
 
 def boathouse():
@@ -619,7 +718,8 @@ def porch_ring():
 def terrace_ring():
     f = CABIN
     wall = f.local(P["FNE"])[1]
-    return [f(2.75, wall, 0), P["T0"], P["T1"], P["T2"], P["T3"], *[np.array(p) for p in site["terrace_west"]], f(-6.3, wall - 1.3, 0), f(-2.66, wall - 1.3, 0), f(-2.66, wall, 0)]
+    east, west = (NEW_WIDE, -NEW_WIDE) if NEW else (2.75, -2.66)
+    return [f(east, wall, 0), P["T0"], P["T1"], P["T2"], P["T3"], *[np.array(p) for p in site["terrace_west"]], f(-6.3, wall - 1.3, 0), f(west, wall - 1.3, 0), f(west, wall, 0)]
 
 
 def outdoors():
@@ -630,7 +730,7 @@ def outdoors():
     pull = lambda p, d: p[:2] + unit(centre - p[:2]) * d
     skirt = [pull(P[n], 0.3) for n in ("T2", "T3")]
     side = [pull(P["T1"], 0.9), skirt[0]]
-    for a, b in ((skirt[0], skirt[1]), (side[0], side[1])):
+    for a, b in () if NEW else ((skirt[0], skirt[1]), (side[0], side[1])):
         length = np.linalg.norm(b - a)
         add_mesh("skirt", [(*a, 0.9), (*b, 0.9), (*b, DECK - 0.2), (*a, DECK - 0.2)], [(0, 1, 2, 3)], "slats", [(0, 0.9), (length, 0.9), (length, DECK - 0.2), (0, DECK - 0.2)])
     f1 = Frame(P["T1"], (1, 0))
@@ -638,13 +738,21 @@ def outdoors():
     for a, b in zip([P["T0"], P["T1"], P["T2"]], [P["T1"], P["T2"], P["T3"]]):
         edge = Frame(a, b - a)
         edge.box("terrace cap", (0, -0.07, DECK), (float(np.linalg.norm((b - a)[:2])), 0.07, DECK + 0.05), "white")
-    railing([P["T0"], P["T1"], P["T2"], P["T3"]], DECK + 0.08, P["RT1"][2])
+    railing([P["T0"], P["T1"], P["T2"], P["T3"]], DECK + 0.08, P["RT1"][2] + LIFT)
     wall = f.local(P["FNE"])[1]
     if args.variant == "existing":
         f.box("step", (-2.6, wall, DECK), (2.3, wall + 0.75, DECK + 0.17), "terrace")
         extrude("porch floor", porch_ring(), PORCH - 0.25, PORCH, "terrace", "terrace", along=f.x[:2])
     stairs = Frame(P["T0"], P["T1"] - P["T0"])
-    for i in range(6):
+    steps = 7 if LIFT > 0.4 else 6
+    if NEW:
+        for x in (-0.88, 0.13):
+            stairs.beam("stair side", (x, 0, DECK - 0.42), (x, -0.28 * steps, DECK - 0.42 - 0.2 * steps), 0.05, 0.24, "weathered")
+        for x0, y0, x1, y1 in PAVING:
+            f.box("paving", (x0, y0, FLOOR - 0.6), (x1, y1, FLOOR - 0.03), "flags")
+        if FLOOR - DECK > 0.2:
+            f.box("step", (-2.7, wall, DECK), (2.7, wall + 0.6, DECK + 0.15), "terrace")
+    for i in range(steps):
         z = DECK - 0.2 * (i + 1)
         stairs.box("stair", (-0.9, -0.28 * (i + 1), z - 0.05), (0.15, -0.28 * i, z), "terrace")
     # decks by the annex, with the hot tub
@@ -658,11 +766,12 @@ def outdoors():
     tub.box("hot tub", (0.03, lo + 0.03, high), (size - 0.03, hi - 0.03, high + 0.82), "tub")
     tub.box("hot tub lid", (-0.03, lo - 0.03, high + 0.82), (size + 0.03, hi + 0.03, high + 0.95), "lid")
     foot, top = (np.array(site["tub_stairs"][n]) for n in ("foot", "top"))
-    for i in range(1, 5):
-        a, b = (foot[k] + (top[k] - foot[k]) * i / 5 for k in (0, 1))
-        rise = np.append((top[0] - foot[0])[:2] / 5, 0)
+    treads = max(2, round((low - DECK) / 0.17))
+    for i in range(1, treads):
+        a, b = (foot[k] + (top[k] - foot[k]) * i / treads for k in (0, 1))
+        rise = np.append((top[0] - foot[0])[:2] / treads, 0)
         ring = [a - rise * 0.1, b - rise * 0.1, b + rise, a + rise]
-        z = DECK + (low - DECK) * i / 5
+        z = DECK + (low - DECK) * i / treads
         extrude("tub stair", ring, z - 0.05, z, "terrace", "terrace", along=(b - a)[:2])
     for k in (0, 1):
         line = Frame(foot[k], np.append((top[k] - foot[k])[:2], 0))
@@ -859,9 +968,30 @@ def build_terrain():
     # Nothing of the ground may stand up through a floor or a deck.
     cabin = [([f(2.7, wall, 0), f(-2.7, wall, 0), f(-2.7, -CABIN_LENGTH + 0.4, 0), f(2.7, -CABIN_LENGTH + 0.4, 0)], FLOOR - 0.4),
              (porch_ring(), PORCH - 0.3)]
+    if NEW:
+        cabin = [(new_cabin_ring(0.0), FLOOR - 0.4)]
+        across, along = ((nx - f.o[0]) * way[0] + (ny - f.o[1]) * way[1] for way in (f.x, f.y))
+        off = np.hypot(np.maximum(np.abs(across) - NEW_WIDE, 0), np.maximum(np.maximum(along - wall, wall - NEW_LONG - along), 0))
+        z = np.minimum(z, FLOOR - 0.22 + 1.1 * np.maximum(off - 1.0, 0))
+        for x0, y0, x1, y1 in PAVING:
+            beside = np.hypot(np.maximum(np.maximum(x0 - across, across - x1), 0), np.maximum(np.maximum(y0 - along, along - y1), 0))
+            z = np.minimum(z, FLOOR - 0.33 + 2.2 * beside)
+        walk = np.where(along < wall - 1.3, off - 0.8, 9.0)
+        for (ax, ay), (bx, by) in zip(PATH, PATH[1:]):
+            t = np.clip(((across - ax) * (bx - ax) + (along - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+            walk = np.minimum(walk, np.hypot(across - ax - t * (bx - ax), along - ay - t * (by - ay)) - 0.6)
+        walk = np.clip(0.5 - walk / 0.25, 0, 1)
+        fields = {n: np.maximum(a, walk) if n == "road" else a * (1 - walk) for n, a in fields.items()}
     rest = [(terrace_ring(), DECK - 0.3), (site["lower_deck"], P["DE"][2] - 0.25), (site["upper_deck"], P["DU"][2] - 0.25), (site["stone_terrace"], 0.05),
             ([P["BBE"], P["BBN"], P["BBW"], P["BBE"] + P["BBW"] - P["BBN"]], 0.4), ([P["JE"], P["JW"], P["JSW"], P["JSE"]], 0.25), (jetty_ring(), 0.0),
             (site["neighbour"]["deck"], 3.1), (site["neighbour"]["jetty"], 0.2)]
+    if NEW:
+        rest += [([f(x, y, 0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], FLOOR - 0.33) for x0, y0, x1, y1 in PAVING]
+        rest += [([EDGE(x, y, 0) for x, y in ((0.72, near), (6.48, near), (6.48, far), (0.72, far))], STORE - low) for near, far, low in ((-3.4, 0.0, 0.3), (0.0, 1.2, 0.14))]
+        # the lawn in front of the doors is cut down where it stands higher than the storage floor
+        along, out = ((nx - EDGE.o[0]) * way[0] + (ny - EDGE.o[1]) * way[1] for way in (EDGE.x, EDGE.y))
+        cut = STORE - 0.07 + 3.0 * np.maximum(0.6 - along, 0) + 0.6 * np.maximum(along - 6.6, 0) + 0.35 * np.maximum(out - 2.2, 0)
+        z = np.where(out > -0.25, np.minimum(z, cut), z)
     a, b = P["BBE"][:2], P["BBN"][:2]  # level ground along the boathouse, as in the photos
     t = np.clip(((nx - a[0]) * (b - a)[0] + (ny - a[1]) * (b - a)[1]) / ((b - a) @ (b - a)), 0, 1)
     z = np.minimum(z, 0.50 + 0.45 * np.maximum(np.hypot(nx - a[0] - t * (b - a)[0], ny - a[1] - t * (b - a)[1]) - 0.35, 0))
@@ -869,7 +999,7 @@ def build_terrain():
     for number, (ring, top) in enumerate(cabin + rest):
         under = inside(nx, ny, ring)
         z = np.where(under, np.minimum(z, top), z)
-        if args.variant == "existing" or number >= len(cabin):
+        if args.variant != "cleared" or number >= len(cabin):
             covered |= under
     return lay("near ground", nx, ny, z, fields, mat), nx, ny, z, fields, covered, big
 
@@ -932,9 +1062,18 @@ if args.variant == "existing":
     main_cabin()
     porch()
     wing()
+PARTS = {}  # what only some views show: the new cabin whole or cut off at a height, the storage with its doors shut or open, the decks, and a slice through it all
+if NEW:
+    PARTS = {"whole": new_house(), "rooms": new_house(1.5), "hems": new_house(new_cabin.LOFT["floor"] + 0.85), "shut": storage(False), "open": storage(True), "low": storage(True, 1.5)}
+    storage_yard()
 annex()
 boathouse()
-outdoors()
+decks = added(outdoors)
+if NEW:
+    PARTS["decks"] = decks + added(deck_body)
+    PARTS["slice"] = sliced(PARTS["whole"] + PARTS["open"] + PARTS["decks"], new_cabin.SECTION[0]) + added(earth, new_cabin.SECTION[0], new_cabin.SECTION[1] - 1, new_cabin.SECTION[3] + 1, 0.0)
+SHOW = {"plan": ("rooms", "shut", "decks"), "rooms": ("rooms", "shut", "decks"), "rooms-east": ("rooms", "shut", "decks"), "plan-hems": ("hems", "shut", "decks"),
+        "plan-storage": ("low",), "section": ("slice",), "storage": ("whole", "open", "decks"), "storage-inside": ("whole", "open", "decks")}
 shore()
 neighbour()
 
@@ -965,12 +1104,13 @@ a, b = P["T2"][:2], P["T3"][:2]
 out = np.array([(b - a)[1], -(b - a)[0]]) / np.linalg.norm(b - a)
 for t in np.linspace(-0.12, 1.02, 19):
     x, y = a + (b - a) * t + out * rng.uniform(0.1, 0.55) * (1 if out[1] > 0 else -1)
-    boulder(x, y, height_at(x, y) + 0.05, rng.uniform(0.18, 0.36), cuts=9, depth=(0.64, 0.92), mat="shore stone")
+    cleared = NEW and -0.03 < t < 0.92  # not in front of the storage doors
+    boulder(x, y, -50 if cleared else height_at(x, y) + 0.05, rng.uniform(0.18, 0.36), cuts=9, depth=(0.64, 0.92), mat="shore stone")
 boulder(*site["jetty_rock"], 0.10, 1.62, (1.05, 0.95, 0.72), 0.4, 12, (0.62, 0.90))
 boulder(*site["sea_rock"], -0.15, 1.45, (0.75, 1.25, 0.46), 0.15, 5, (0.74, 0.94))
 
 spots = [("coast pine" if x < -18 and y > 0 else "pine", x, y, height_at(x, y), 0.95, i) for i, (x, y) in enumerate(site["pines"])]
-spots += [(kind, x, y, height_at(x, y), scale, i) for i, (kind, x, y, scale) in enumerate(site["shrubs"])]
+spots += [(kind, x, y, height_at(x, y), scale, i) for i, (kind, x, y, scale) in enumerate(site["shrubs"]) if not (NEW and i in (7, 8))]  # two bushes stand where the storage goes
 placed, count = np.full((1600, 2), 1e6), len(site["pines"])
 placed[:count] = site["pines"]
 clear = site["open_ground"]
@@ -1055,20 +1195,50 @@ scene.camera = camera
 
 def look(view):
     """Put the sun and the camera where they belong for this view."""
-    when = args.when or site["photo_time"].get(view[-4:], "2024-07-21T15:30")
+    when = args.when or site["photo_time"].get(view[-4:], {"section": "2024-07-21T09:30", "storage": "2024-07-21T19:30", "storage-inside": "2024-07-21T19:30"}.get(view, "2024-07-21T15:30"))
     azimuth, elevation = sun_position(dt.datetime.fromisoformat(when))
     a, e = math.radians(azimuth), math.radians(elevation)
     lamp.rotation_euler = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))).to_track_quat("Z", "Y").to_euler()
     sky.sun_elevation, sky.sun_rotation = e, a
     camera.rotation_mode = "XYZ"
-    if view == "terrace":  # eye height on the lawn, looking up at the cabin
-        eye, aim = Vector((1.2, 20.5, 3.6)), Vector((-5.2, 5.0, 4.1))
-        camera.location, camera.data.lens = eye, 25
+    lens = camera.data
+    lens.type, lens.clip_start, wide, tall, scene.view_settings.exposure = "PERSP", 0.1, 16, 9, 0.40
+    show = SHOW.get(view, ("whole", "shut", "decks"))
+    shown = {obj for name in show if NEW for obj in PARTS[name]}
+    for obj in {obj for objects in PARTS.values() for obj in objects}:
+        obj.hide_render = obj not in shown
+    lamp.data.angle = math.radians(0.53 if "whole" in show else 7)  # soft shadows where they fall across the rooms
+    # eye, aim, lens and exposure; on the lawn at eye height, and for the new cabin in its own axes
+    lawn = {"terrace": ((1.2, 20.5, 3.6), (-5.2, 5.0, 4.1), 25)}
+    sea = CABIN.local(P["FNE"])[1] - new_cabin.WALL
+    indoors = {"arrival": ((9.0, sea - 18.0, FLOOR + 3.2), (0.4, sea - 8.6, FLOOR + 1.2), 27, 0.40), "living": ((2.55, sea - 0.45, FLOOR + 1.6), (-1.3, sea - 5.6, FLOOR + 1.75), 17, 3.2),
+               "rooms": ((3.4, sea - 20.5, FLOOR + 21.0), (-0.45, sea - 5.1, FLOOR), 40, 0.60), "rooms-east": ((12.0, sea - 8.4, FLOOR + 18.5), (0.1, sea - 5.0, FLOOR), 38, 0.60)}
+    under = {"storage": ((5.6, 5.4, STORE + 1.6), (3.85, -0.3, STORE + 1.85), 22, 0.6), "storage-inside": ((1.62, -1.62, STORE + 1.55), (4.6, -1.55, STORE + 1.02), 15, 1.9)} if NEW else {}  # in the axes of the deck's front edge
+    if view == "section":  # from the east, with the sea to the right; what is nearer than the slice is left out
+        x, y0, z0, y1, z1 = new_cabin.SECTION
+        wide, tall = y1 - y0, z1 - z0
+        lens.type, lens.ortho_scale, lens.clip_start, scene.view_settings.exposure = "ORTHO", wide, 59.99, 0.55
+        camera.location = CABIN(x + 60, (y0 + y1) / 2, (z0 + z1) / 2)
+        camera.rotation_euler = Vector((*-CABIN.x[:2], 0)).to_track_quat("-Z", "Y").to_euler()
+    elif view in new_cabin.PLANS:  # straight down, with the sea at the top
+        x0, y0, x1, y1 = new_cabin.PLANS[view]
+        wide, tall = x1 - x0, y1 - y0
+        lens.type, lens.ortho_scale, scene.view_settings.exposure = "ORTHO", max(wide, tall), 0.65
+        camera.location = CABIN((x0 + x1) / 2, (y0 + y1) / 2, FLOOR + 40)
+        camera.rotation_euler = (0, 0, math.atan2(CABIN.x[1], CABIN.x[0]))
+    elif view in lawn or view in indoors or view in under:
+        place, spot = next((axes, spots[view]) for axes, spots in ((lambda *at: at, lawn), (CABIN, indoors), (EDGE, under)) if view in spots)
+        eye, aim, lens.lens = Vector(place(*spot[0])), Vector(place(*spot[1])), spot[2]
+        scene.view_settings.exposure = spot[3] if len(spot) > 3 else 0.40
+        if "rooms" in show:
+            wide, tall = 4, 3
+        camera.location = eye
         camera.rotation_euler = (aim - eye).to_track_quat("-Z", "Y").to_euler()
     else:
         x, y, z, yaw, pitch, _ = site["cameras"][view[-4:]]
-        camera.location, camera.data.lens = (x, y, z), site["focal_35mm"]
+        camera.location, lens.lens = (x, y, z), site["focal_35mm"]
         camera.rotation_euler = (math.radians(90 + pitch), 0, math.radians(-yaw))
+    scene.render.resolution_x, scene.render.resolution_y = args.width, round(args.width * tall / wide)
     return f"sun azimuth {azimuth:.0f} elevation {elevation:.0f}"
 
 
@@ -1081,9 +1251,11 @@ for device in preferences.devices:
 scene.cycles.device, scene.cycles.samples, scene.cycles.use_denoising = "GPU", args.samples, True
 scene.cycles.max_bounces, scene.cycles.transparent_max_bounces = 10, 40
 scene.view_settings.view_transform, scene.view_settings.look = "Khronos PBR Neutral", "None"
-scene.view_settings.exposure, scene.view_settings.gamma = 0.40, 1.25
-scene.render.resolution_x, scene.render.resolution_y = args.width, args.width * 9 // 16
+scene.view_settings.gamma = 1.25
 scene.render.use_persistent_data = True
+for name, objects in PARTS.items():
+    for obj in objects:
+        obj["parts"] = f"{obj.get('parts', '')} {name}".strip()  # web_model.py picks the parts of the new cabin by this
 if args.save:
     look(args.view.split(",")[0])
     bpy.ops.wm.save_as_mainfile(filepath=args.save, compress=True)

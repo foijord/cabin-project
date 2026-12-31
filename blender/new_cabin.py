@@ -1,0 +1,518 @@
+"""The new cabin, built from the rooms in new_cabin.json: walls with real openings, floors, furniture and the loft.
+
+x runs across the cabin and t along it, from the sea front to the back. d is how far something stands out from the
+outer face of a wall: -0.30 is the inside face. All heights are above the floor.
+"""
+import json
+import math
+from pathlib import Path
+
+PLAN = json.loads((Path(__file__).resolve().parent / "new_cabin.json").read_text())
+HALF, LONG, WALL, CEILING, LOFT, STORAGE = (PLAN[k] for k in ("half", "long", "wall", "ceiling", "loft", "storage"))
+OUT, SLOPE, EAVE = HALF + WALL, math.tan(math.radians(PLAN["pitch"])), PLAN["eave"]
+RIDGE = EAVE + OUT * SLOPE
+PLANS = {"plan": (-7.4, -15.6, 6.2, 5.6), "plan-hems": (-4.4, -14.6, 4.4, -0.3), "plan-storage": (-5.7, 0.95, 3.1, 5.6)}  # x0, y0, x1, y1 of the floor plans, in the axes of today's cabin
+SECTION = (-0.201, -17.6, 0.3, 9.6, 9.0)  # the slice: x of the plane, then y0, z0, y1, z1 of the picture, z above the sea
+GLASS, DOORS, BAND = 2.6, 2.14, 2.30  # half the width of the glass front, the top of its doors, the foot of the gable glass
+
+
+def roof(x):
+    """The underside of the roof slab, where the walls end."""
+    return RIDGE - SLOPE * abs(x) - 0.10
+
+
+def lining(x):
+    """The sloping ceiling inside: the roof is 36 cm thick."""
+    return RIDGE - SLOPE * abs(x) - 0.36 / math.cos(math.radians(PLAN["pitch"]))
+
+
+def levels(porch, terrace, lift):
+    """Heights above the sea of the deck, the cabin floor and the storage floor, from today's floor and terrace."""
+    deck = terrace + lift
+    return deck, max(porch, deck + 0.03), deck - PLAN["deck"]["thick"] - STORAGE["height"]
+
+
+def materials(Mat, boards, rail_glass, srgb):
+    def flat(name, color, rough=0.6):
+        return Mat(name, color, rough).mat
+
+    def cloth(name, dark, light):
+        m = Mat(name, rough=0.95)
+        weave = m.noise(260, 2, 0.6)
+        return m.color(m.ramp(weave, (0.3, dark), (0.7, light))).bump(weave, 0.25, 0.004).mat
+
+    def tiles():
+        m = Mat("bath tiles", rough=0.35)
+        joint = m.math("MULTIPLY", m.seams("X", 0.30, 0.0025), m.seams("Y", 0.30, 0.0025))
+        return m.color(m.mix(joint, (*srgb("#c9c9c4"), 1), m.ramp(m.noise(2.2, 6), (0.3, "#6f7779"), (0.7, "#848c8d")))).bump(joint, 0.4, 0.004).mat
+
+    lamp = Mat("lamp", "#ffffff")
+    lamp.bsdf.inputs["Emission Color"].default_value, lamp.bsdf.inputs["Emission Strength"].default_value = (1.0, 0.86, 0.68, 1), 6.0
+    soil = Mat("earth", "#000000", 1.0)  # lit from within, since the ground in front of a slice keeps the daylight away
+    soil.bsdf.inputs["Emission Color"].default_value, soil.bsdf.inputs["Emission Strength"].default_value = (*srgb("#7b6a55"), 1), 1.0
+    return {
+        "lamp": lamp.mat,
+        "oak": boards("oak", "#b3956d", "#cdb38c", 0.18, "X", 0.0015, 0.45),
+        "panel": boards("panel", "#e4e0d6", "#efece4", 0.14, "X", 0.0018, 0.6),
+        "pine": boards("pine", "#dccaa9", "#e9dbc0", 0.12, "X", 0.002, 0.55),
+        "wood": flat("wood", "#d2b68e", 0.5), "cabinet": flat("cabinet", "#59675f", 0.45), "worktop": flat("worktop", "#cbc5b9", 0.3), "slate": flat("slate", "#3b3c3d", 0.4),
+        "wardrobe": flat("wardrobe", "#dcd8cd", 0.5), "ceramic": flat("ceramic", "#f1f1ee", 0.12), "steel": flat("steel", "#8d9194", 0.3),
+        "sofa": cloth("sofa", "#66757a", "#7d8c90"), "linen": cloth("linen", "#dedad0", "#f0ede6"), "duvet": cloth("duvet", "#8fa3ad", "#a9bac2"),
+        "rug": cloth("rug", "#b9ad98", "#d3c9b6"), "bath tiles": tiles(), "cut": flat("cut", "#2a2d31", 0.9),
+        "teal": flat("teal", "#2f7f95", 0.4), "coral": flat("coral", "#c4483e", 0.5), "mustard": flat("mustard", "#d3a32f", 0.6), "crate": flat("crate", "#5f6a70", 0.6),
+        "earth": soil.mat,
+        "clear": rail_glass("clear glass", (0.97, 0.985, 0.98)),
+    }
+
+
+class Builder:
+    """Shapes in the axes of a building, with t = 0 at y = `sea`. With `cut`, everything above that height is left out."""
+
+    def __init__(self, frame, sea, floor, tools, cut=None):
+        self.f, self.sea, self.floor, self.cut = frame, sea, floor, cut
+        self.add_mesh, self.gable = tools
+
+    def at(self, x, t, z):
+        return x, self.sea - t, self.floor + z
+
+    def box(self, name, x0, t0, x1, t1, z0, z1, mat, cap=False):
+        if self.cut is not None and z0 >= self.cut - 1e-6:
+            return
+        top = z1 if self.cut is None else min(z1, self.cut)
+        self.f.box(name, self.at(x0, t1, z0), self.at(x1, t0, top), mat)
+        if cap and top < z1:
+            self.f.box("cut", self.at(x0, t1, top), self.at(x1, t0, top + 0.004), "cut")
+
+    def soft(self, name, x0, t0, x1, t1, z0, z1, mat, r=0.03):
+        """A box with rounded edges."""
+        if self.cut is not None and z0 >= self.cut - 1e-6:
+            return
+        z1 = z1 if self.cut is None else min(z1, self.cut)
+        ring = (x0, t1), (x1, t1), (x1, t0), (x0, t0)
+        obj = self.add_mesh(name, [self.f(*self.at(x, t, z)) for z in (z0, z1) for x, t in ring],
+                            [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], mat, smooth=True)
+        edge = obj.modifiers.new("round", "BEVEL")
+        edge.width, edge.segments, edge.harden_normals = min(r, 0.49 * min(x1 - x0, t1 - t0, z1 - z0)), 3, True
+
+    def pipe(self, name, x, t, z0, z1, r, mat, sides=20):
+        ring = [(x + r * math.cos(k * math.tau / sides), t - r * math.sin(k * math.tau / sides)) for k in range(sides)]
+        if self.cut is not None:
+            if z0 >= self.cut:
+                return
+            z1 = min(z1, self.cut)
+        faces = [tuple(range(sides))[::-1], tuple(range(sides, 2 * sides))] + [(k, (k + 1) % sides, sides + (k + 1) % sides, sides + k) for k in range(sides)]
+        self.add_mesh(name, [self.f(*self.at(a, b, z)) for z in (z0, z1) for a, b in ring], faces, mat)
+
+    def prism(self, name, ring, t0, t1, mat):
+        """A piece of a gable wall: a ring of (x, z), counter-clockwise from behind, between t0 and t1."""
+        if self.cut is not None:
+            kept = []
+            for a, b in zip(ring, ring[1:] + ring[:1]):
+                if a[1] <= self.cut:
+                    kept.append(a)
+                if (a[1] - self.cut) * (b[1] - self.cut) < 0:
+                    s = (self.cut - a[1]) / (b[1] - a[1])
+                    kept.append((a[0] + s * (b[0] - a[0]), self.cut))
+            ring = kept
+        if len(ring) < 3:
+            return
+        n, verts, uvs, faces = len(ring), [], [], []
+        for t, order in ((t1, ring), (t0, ring[::-1])):
+            faces.append(tuple(range(len(verts), len(verts) + n)))
+            verts += [self.f(*self.at(x, t, z)) for x, z in order]
+            uvs += order
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            faces.append(tuple(range(len(verts), len(verts) + 4)))
+            verts += [self.f(*self.at(*p)) for p in ((a[0], t0, a[1]), (b[0], t0, b[1]), (b[0], t1, b[1]), (a[0], t1, a[1]))]
+            uvs += [(t0, a[1]), (t0, b[1]), (t1, b[1]), (t1, a[1])]
+        self.add_mesh(name, verts, faces, mat, uvs)
+
+    def place(self, box, back):
+        """Boxes given as u from the back edge outward and v along it."""
+        x0, t0, x1, t1 = box
+
+        def spot(u0, u1, v0, v1):
+            if back[0] == "t":
+                a, b = (t0 + u0, t0 + u1) if back[1] == "-" else (t1 - u1, t1 - u0)
+                return x0 + v0, a, x0 + v1, b
+            a, b = (x0 + u0, x0 + u1) if back[1] == "-" else (x1 - u1, x1 - u0)
+            return a, t0 + v0, b, t0 + v1
+
+        deep, wide = (t1 - t0, x1 - x0) if back[0] == "t" else (x1 - x0, t1 - t0)
+        return spot, deep, wide
+
+    def hull(self, name, box, low, high, mat, power):
+        """A kayak or a board along x: pointed ends, round sides."""
+        x0, t0, x1, t1 = box
+        rings, sides = 29, 16
+        verts, faces = [], []
+        for i in range(rings):
+            s = 2 * i / (rings - 1) - 1
+            full = max(0.02, 1 - abs(s) ** power) ** 0.75
+            for k in range(sides):
+                a = k * math.tau / sides
+                tall = (high - low) / 2 * full**0.5
+                verts.append(self.f(*self.at((x0 + x1) / 2 + s * (x1 - x0) / 2, (t0 + t1) / 2 + (t1 - t0) / 2 * full * math.cos(a), (low + high) / 2 + tall * math.sin(a) + 0.06 * abs(s) ** 3)))
+        for i in range(rings - 1):
+            faces += [(i * sides + k, i * sides + (k + 1) % sides, (i + 1) * sides + (k + 1) % sides, (i + 1) * sides + k) for k in range(sides)]
+        faces += [tuple(range(sides))[::-1], tuple(range((rings - 1) * sides, rings * sides))]
+        self.add_mesh(name, verts, faces, mat, smooth=True)
+
+
+class Cabin(Builder):
+    """The cabin itself. With `cut` the roof is left out too."""
+
+    def wall_spot(self, side, a0, a1, d0, d1):
+        """x0, t0, x1, t1 of a stretch a0 to a1 along a wall, from d0 to d1 out."""
+        if side == "west":
+            return -OUT - d1, a0, -OUT - d0, a1
+        if side == "east":
+            return OUT + d0, a0, OUT + d1, a1
+        return (a0, LONG + WALL + d0, a1, LONG + WALL + d1) if side == "back" else (a0, -WALL - d1, a1, -WALL - d0)
+
+    # ---- the shell ----
+    def long_wall(self, side):
+        holes = PLAN["openings"][side]
+        for d0, d1, a, b, foot, top, mat in ((-0.15, 0.0, -WALL, LONG + WALL, -0.20, roof(OUT), "weathered"), (-WALL, -0.15, 0.0, LONG, 0.0, lining(HALF) + 0.02, "panel")):
+            for hole in holes + [{"from": b, "to": b}]:
+                self.box("wall", *self.wall_spot(side, a, hole["from"], d0, d1), foot, top, mat, True)
+                if hole["to"] > hole["from"]:
+                    self.box("wall", *self.wall_spot(side, hole["from"], hole["to"], d0, d1), foot, hole["sill"], mat)
+                    self.box("wall", *self.wall_spot(side, hole["from"], hole["to"], d0, d1), hole["head"], top, mat, True)
+                a = hole["to"]
+
+    def end_wall(self, t0, t1, mat, foot, top, holes):
+        """A gable wall as upright strips, open where the holes are."""
+        edges = sorted({-OUT + 0.15, OUT - 0.15, 0.0, *[h[k] for h in holes for k in (0, 1)]})
+        for a, b in zip(edges, edges[1:]):
+            low = foot
+            for sill, head in [*sorted(h[2:] for h in holes if h[0] <= a and h[1] >= b), (None, None)]:
+                left, right = (sill, sill) if sill is not None else (top(a), top(b))
+                self.prism("gable wall", [(a, low), (b, low), (b, right), (a, left)], t0, t1, mat)
+                if self.cut is not None and low < self.cut < min(left, right):
+                    self.f.box("cut", self.at(a, t1, self.cut), self.at(b, t0, self.cut + 0.004), "cut")
+                low = head
+
+    def window(self, side, hole):
+        a, b, low, high = hole["from"], hole["to"], hole["sill"], hole["head"]
+        for u0, u1, z0, z1 in ((a - 0.03, a + 0.02, low - 0.03, high + 0.03), (b - 0.02, b + 0.03, low - 0.03, high + 0.03), (a, b, low - 0.03, low + 0.02), (a, b, high - 0.02, high + 0.03)):
+            self.box("casing", *self.wall_spot(side, u0, u1, -0.17, 0.03), z0, z1, "black")
+        if hole.get("door"):
+            self.box("front door", *self.wall_spot(side, a + 0.02, b - 0.02, -0.12, -0.06), low + 0.02, high - 0.02, "cabinet")
+            self.box("grip", *self.wall_spot(side, b - 0.14, b - 0.11, -0.06, 0.0), 0.85, 1.25, "steel")
+            return
+        stops = [a + 0.02, *hole.get("split", []), b - 0.02]
+        for p, q in zip(stops, stops[1:]):
+            for u0, u1, z0, z1 in ((p, p + 0.05, low + 0.02, high - 0.02), (q - 0.05, q, low + 0.02, high - 0.02), (p, q, low + 0.02, low + 0.07), (p, q, high - 0.07, high - 0.02)):
+                self.box("sash", *self.wall_spot(side, u0, u1, -0.13, -0.07), z0, z1, "black")
+            self.box("pane", *self.wall_spot(side, p + 0.05, q - 0.05, -0.104, -0.096), low + 0.07, high - 0.07, "clear")
+        if low > 0.3:
+            self.box("sill", *self.wall_spot(side, a, b, -WALL - 0.03, -0.17), low - 0.01, low + 0.02, "wood")
+
+    def shell(self):
+        whole = self.cut is None
+        self.box("foundation", -OUT + 0.06, -WALL + 0.06, OUT - 0.06, LONG + WALL - 0.06, -1.42, -0.18, "concrete")
+        self.box("floor", -HALF - 0.1, -0.1, HALF + 0.1, LONG + 0.1, -0.18, 0.0, "oak")
+        for side in ("west", "east"):
+            self.long_wall(side)
+            for hole in PLAN["openings"][side]:
+                self.window(side, hole)
+        back = [(h["from"], h["to"], h["sill"], h["head"]) for h in PLAN["openings"]["back"]] + [tuple(LOFT["window"])]
+        self.end_wall(LONG + 0.15, LONG + WALL, "weathered", -0.20, roof, back)
+        self.end_wall(LONG, LONG + 0.15, "panel", 0.0, lining, back)
+        for a, b, low, high in back:
+            self.window("back", {"from": a, "to": b, "sill": low, "head": high})
+        # the glass front: four doors, and the gable open above them
+        crown = lambda x: lining(x) - 0.06
+        for t0, t1, mat, foot, top in ((-WALL, -0.15, "weathered", -0.20, roof), (-0.15, 0.0, "panel", 0.0, lining)):
+            for a, b in ((-OUT + 0.15, -GLASS - 0.05), (GLASS + 0.05, OUT - 0.15)):
+                self.prism("front wall", [(a, foot), (b, foot), (b, top(b)), (a, top(a))], t0, t1, mat)
+                if self.cut is not None:
+                    self.f.box("cut", self.at(a, t1, self.cut), self.at(b, t0, self.cut + 0.004), "cut")
+            for a, b in ((-GLASS - 0.05, 0.0), (0.0, GLASS + 0.05)):
+                self.prism("front wall", [(a, crown(a)), (b, crown(b)), (b, top(b)), (a, top(a))], t0, t1, mat)
+        self.box("front sill", *self.wall_spot("front", -GLASS - 0.05, GLASS + 0.05, -WALL, 0.0), -0.20, 0.0, "weathered")
+        posts = [GLASS * k / 2 for k in range(-2, 3)]
+        for x in posts:
+            self.box("post", *self.wall_spot("front", x - 0.05, x + 0.05, -0.20, 0.02), 0.0, crown(x) + 0.02, "black", True)
+        self.box("band", *self.wall_spot("front", -GLASS, GLASS, -0.18, 0.02), DOORS, BAND, "black")
+        for a, b in zip(posts, posts[1:]):
+            a, b = a + 0.05, b - 0.05
+            for u0, u1, z0, z1 in ((a, a + 0.06, 0.02, DOORS), (b - 0.06, b, 0.02, DOORS), (a, b, 0.02, 0.10), (a, b, DOORS - 0.06, DOORS)):
+                self.box("sash", *self.wall_spot("front", u0, u1, -0.13, -0.07), z0, z1, "black")
+            self.box("pane", *self.wall_spot("front", a + 0.06, b - 0.06, -0.104, -0.096), 0.10, DOORS - 0.06, "clear")
+            if whole:
+                t = -WALL + 0.10
+                self.f.panel("gable glass", [self.at(b, t, BAND), self.at(a, t, BAND), self.at(a, t, crown(a)), self.at(b, t, crown(b))], "clear")
+                self.f.beam("gable frame", self.at(a - 0.05, t - 0.05, crown(a - 0.05) - 0.03), self.at(b + 0.05, t - 0.05, crown(b + 0.05) - 0.03), 0.16, 0.07, "black")
+        if whole:
+            over = OUT + 0.55
+            low = self.floor + EAVE - 0.55 * SLOPE
+            self.gable(self.f, "new cabin", self.floor + RIDGE, (self.sea - LONG - WALL - 0.40, self.sea + WALL + 1.0), (-over, low), (over, low), "felt", "black", board=0.26)
+            for s in (-1, 1):
+                corners = (0, 0), (s * (HALF + 0.05), 0), (s * (HALF + 0.05), LONG), (0, LONG)
+                self.f.panel("ceiling", [self.at(x, t, lining(x)) for x, t in corners], "pine")
+                body = [(0, lining(0) + 0.01), (s * (OUT - 0.15), lining(OUT - 0.15) + 0.01), (s * (OUT - 0.15), roof(OUT - 0.15) - 0.01), (0, roof(0) - 0.01)]
+                self.prism("insulation", body[:: s], -0.14, LONG + 0.14, "panel")
+            self.box("ridge beam", -0.07, 0, 0.07, LOFT["from"], lining(0) - 0.32, lining(0) + 0.02, "wood")
+
+    # ---- inside ----
+    def partitions(self):
+        for wall in PLAN["partitions"]:
+            x0, t0, x1, t1 = wall["box"]
+            across = x1 - x0 < t1 - t0  # the wall runs along t
+            lo, hi, near, far = (t0, t1, x0, x1) if across else (x0, x1, t0, t1)
+            spot = (lambda a, b, c, d: (c, a, d, b)) if across else (lambda a, b, c, d: (a, c, b, d))
+            for door in [*wall.get("doors", []), {"from": hi, "to": hi}]:
+                a, b = door["from"], door["to"]
+                self.box("partition", *spot(lo, a, near, far), 0.0, CEILING, "panel", True)
+                if b > a:
+                    self.box("partition", *spot(a, b, near, far), 2.04, CEILING, "panel", True)
+                    for u0, u1, z0, z1 in ((a - 0.05, a + 0.01, 0, 2.09), (b - 0.01, b + 0.05, 0, 2.09), (a, b, 2.03, 2.09)):
+                        self.box("door frame", *spot(u0, u1, near - 0.012, far + 0.012), z0, z1, "white")
+                    hinge, wide = (a + 0.01, a + 0.05) if door["hinge"] == "from" else (b - 0.05, b - 0.01), b - a - 0.02
+                    c, d = (far, far + wide) if door["into"] > 0 else (near - wide, near)
+                    self.box("door", *spot(*hinge, c, d), 0.01, 2.02, "white")
+                    grip = d - 0.09 if door["into"] > 0 else c + 0.09
+                    self.box("handle", *spot(hinge[0] - 0.04, hinge[1] + 0.04, grip - 0.06, grip + 0.06), 1.0, 1.02, "steel")
+                lo = b
+        x0, t0, x1, t1 = 1.0, 7.35, 3.1, 9.6
+        self.box("bathroom floor", x0, t0, x1, t1, 0.0, 0.006, "bath tiles")
+
+    def loft(self):
+        t = LOFT["from"]
+        self.box("loft floor", -HALF, t, HALF, LONG, CEILING, LOFT["floor"] - 0.02, "panel")
+        self.box("loft floor", -HALF, t - 0.02, HALF, LONG, LOFT["floor"] - 0.02, LOFT["floor"], "oak")
+        self.box("loft edge", -HALF, t - 0.02, HALF, t, CEILING - 0.02, LOFT["floor"] - 0.02, "wood")
+        gap, step = (PLAN["ladder"][0] - 0.02, PLAN["ladder"][2] + 0.02), 0.11
+        for k in range(-round(2.9 / step), round(2.9 / step) + 1):  # upright bars, too close together to climb or fall through
+            x = k * step
+            if not gap[0] < x < gap[1]:
+                self.box("bar", x - 0.012, t, x + 0.012, t + 0.024, LOFT["floor"], min(LOFT["floor"] + 0.90, lining(x) - 0.02), "wood")
+        reach = (RIDGE - 0.394 - LOFT["floor"] - 0.95) / SLOPE
+        for a, b in ((-reach, gap[0]), (gap[1], reach)):
+            self.box("rail", a, t - 0.01, b, t + 0.035, LOFT["floor"] + 0.90, LOFT["floor"] + 0.94, "wood")
+        for x0, t0, x1, t1 in PLAN["loft_mattresses"]:
+            self.soft("mattress", x0, t0, x1, t1, LOFT["floor"], LOFT["floor"] + 0.14, "linen", 0.04)
+            inner = x1 > 0
+            a, b = (x0 + 0.62, x1 - 0.02) if inner else (x0 + 0.02, x1 - 0.62)
+            self.soft("duvet", a, t0 + 0.02, b, t1 - 0.02, LOFT["floor"] + 0.12, LOFT["floor"] + 0.21, "duvet", 0.04)
+            a = x0 + 0.08 if inner else x1 - 0.50
+            self.soft("pillow", a, t0 + 0.12, a + 0.42, t1 - 0.12, LOFT["floor"] + 0.13, LOFT["floor"] + 0.24, "linen", 0.05)
+        if self.cut is None:  # the hall, the corridor and the bathroom get little daylight, so their lamps are on
+            for x, t in PLAN["ceiling_lamps"]:
+                self.pipe("ceiling lamp", x, t, CEILING - 0.05, CEILING, 0.17, "lamp", 24)
+        x0, foot, x1, top = PLAN["ladder"]
+        rise = LOFT["floor"] + 0.75
+        lean = lambda z: foot + (top - 0.02 - foot) * z / LOFT["floor"]
+        if self.cut is None or self.cut > LOFT["floor"]:
+            for x in (x0 + 0.02, x1 - 0.02):
+                self.f.beam("ladder", self.at(x, lean(0), 0), self.at(x, lean(rise), rise), 0.035, 0.09, "wood")
+        else:
+            for x in (x0 + 0.02, x1 - 0.02):
+                self.f.beam("ladder", self.at(x, lean(0), 0), self.at(x, lean(self.cut), self.cut), 0.035, 0.09, "wood")
+        for k in range(1, 10):
+            z = LOFT["floor"] * k / 10
+            self.box("tread", x0 + 0.03, lean(z) - 0.03, x1 - 0.03, lean(z) + 0.09, z - 0.025, z, "wood")
+
+    def fire(self):
+        x0, t0, x1, t1 = PLAN["stove"]
+        x, t = (x0 + x1) / 2, (t0 + t1) / 2
+        self.box("hearth", x0 - 0.25, t0 - 0.50, x1 + 0.25, 5.65, 0.0, 0.012, "slate")
+        self.box("fire wall", x0 - 0.25, 5.60, x1 + 0.25, 5.65, 0.0, 1.9, "slate")
+        self.soft("stove", x0, t0, x1, t1, 0.14, 1.02, "black", 0.015)
+        self.box("stove foot", x0 + 0.08, t0 + 0.08, x1 - 0.08, t1 - 0.06, 0.0, 0.15, "black")
+        self.box("stove window", x0 + 0.06, t0 - 0.004, x1 - 0.06, t0 + 0.01, 0.50, 0.84, "glass")
+        self.pipe("flue", x, t, 1.0, roof(x) + 0.05, 0.075, "black")
+        if self.cut is None:
+            self.pipe("chimney", x, t, roof(x) - 0.05, roof(x) + 0.10 + 3.0 * SLOPE, 0.14, "black")
+
+    def furnish(self, item):
+        kind, box = item["kind"], item["box"]
+        spot, deep, wide = self.place(box, item.get("back", "t-"))
+        put = lambda name, u0, u1, v0, v1, z0, z1, mat: self.box(name, *spot(u0, u1, v0, v1), z0, z1, mat)
+        pad = lambda name, u0, u1, v0, v1, z0, z1, mat, r=0.04: self.soft(name, *spot(u0, u1, v0, v1), z0, z1, mat, r)
+        if kind == "counter":
+            put("plinth", 0, deep - 0.06, 0, wide, 0, 0.10, "black")
+            put("cabinet", 0, deep - 0.02, 0, wide, 0.10, 0.87, "cabinet")
+            for k in range(1, round(wide / 0.6)):
+                put("seam", deep - 0.02, deep - 0.017, wide * k / round(wide / 0.6) - 0.002, wide * k / round(wide / 0.6) + 0.002, 0.10, 0.87, "black")
+            put("worktop", 0, deep, 0, wide, 0.87, 0.91, "worktop")
+        elif kind == "tall":
+            put("tall cabinet", 0, deep, 0, wide, 0.0, 2.10, "cabinet")
+            put("seam", deep, deep + 0.002, 0.0, wide, 0.78, 0.784, "black")
+        elif kind == "sink":
+            self.box("sink", *box, 0.905, 0.913, "steel")
+            self.box("sink bowl", box[0] + 0.03, box[1] + 0.03, box[2] - 0.03, box[3] - 0.03, 0.912, 0.914, "slate")
+            self.pipe("tap", box[0] + 0.02, (box[1] + box[3]) / 2, 0.91, 1.16, 0.014, "steel")
+        elif kind == "hob":
+            self.box("hob", *box, 0.91, 0.916, "black")
+        elif kind == "table":
+            high = item["height"]
+            self.soft("table top", *box, high - 0.035, high, "wood", 0.008)
+            for x in (box[0] + 0.04, box[2] - 0.09):
+                for t in (box[1] + 0.06, box[3] - 0.11):
+                    self.box("leg", x, t, x + 0.05, t + 0.05, 0, high - 0.03, "wood")
+        elif kind == "pendant":
+            x, t = box[:2]
+            self.pipe("lamp", x, t, 1.55, 1.72, 0.15, "black")
+            self.pipe("cord", x, t, 1.72, lining(x), 0.006, "black", 8)
+        elif kind == "chair":
+            pad("seat", 0.02, deep, 0, wide, 0.42, 0.465, "wood", 0.012)
+            pad("chair back", 0.0, 0.025, 0.02, wide - 0.02, 0.62, 0.84, "wood", 0.01)
+            for v in (0.02, wide - 0.05):
+                put("leg", 0.0, 0.03, v, v + 0.03, 0, 0.84, "black")
+                put("leg", deep - 0.05, deep - 0.02, v, v + 0.03, 0, 0.43, "black")
+        elif kind == "rug":
+            self.box("rug", *box, 0.0, 0.012, "rug")
+        elif kind == "sofa":
+            pad("sofa", 0, deep - 0.02, 0, wide, 0.10, 0.40, "sofa", 0.05)
+            pad("sofa back", 0, 0.24, 0, wide, 0.30, 0.76, "sofa", 0.07)
+            for v in (0.0, wide - 0.15):
+                pad("arm", 0, deep - 0.02, v, v + 0.15, 0.30, 0.58, "sofa", 0.05)
+            seat = (wide - 0.30) / item["seats"]
+            for k in range(item["seats"]):
+                pad("cushion", 0.22, deep, 0.155 + k * seat, 0.145 + (k + 1) * seat, 0.38, 0.51, "sofa", 0.05)
+                pad("cushion", 0.18, 0.36, 0.17 + k * seat, 0.13 + (k + 1) * seat, 0.48, 0.86, "sofa", 0.07)
+        elif kind == "bed":
+            put("bed", 0, deep, 0, wide, 0.10, 0.30, "wood")
+            put("headboard", 0, 0.04, 0, wide, 0.10, 0.98, "wood")
+            pad("mattress", 0.05, deep - 0.01, 0.01, wide - 0.01, 0.28, 0.48, "linen", 0.05)
+            half = wide / 2
+            for v in (0, half):
+                pad("duvet", 0.60, deep + 0.01, v - 0.01, v + half + 0.01, 0.42, 0.57, "duvet", 0.06)
+                pad("pillow", 0.08, 0.50, v + 0.07, v + half - 0.07, 0.47, 0.61, "linen", 0.06)
+        elif kind == "bunk":
+            for v1, z in ((wide, 0.22), (0.90, 1.24)):
+                put("bunk", 0, deep, 0, v1, z - 0.08, z + 0.03, "wood")
+                pad("mattress", 0.03, deep - 0.03, 0.02, v1 - 0.03, z + 0.02, z + 0.16, "linen", 0.04)
+                pad("duvet", 0.58, deep - 0.03, 0.03, v1 - 0.02, z + 0.11, z + 0.21, "duvet", 0.05)
+                pad("pillow", 0.07, 0.47, 0.12, min(v1, 0.90) - 0.12, z + 0.14, z + 0.25, "linen", 0.05)
+            for u in (0.0, deep - 0.05):
+                for v in (0.0, 0.86):
+                    put("bunk post", u, u + 0.05, v, v + 0.05, 0, 1.62, "wood")
+            put("bunk rail", 0, deep - 0.45, 0.88, 0.905, 1.42, 1.60, "wood")
+        elif kind == "wardrobe":
+            put("wardrobe", 0, deep - 0.02, 0, wide, 0.0, 2.10, "wardrobe")
+            step = wide / item["doors"]
+            for k in range(item["doors"]):
+                put("wardrobe door", deep - 0.02, deep, k * step + 0.004, (k + 1) * step - 0.004, 0.06, 2.09, "wardrobe")
+        elif kind == "nightstand":
+            self.soft("nightstand", *box, 0.12, 0.46, "wood", 0.01)
+        elif kind == "bench":
+            put("bench", 0, deep, 0, wide, 0.42, 0.46, "wood")
+            put("shoes", 0, deep - 0.03, 0.02, wide - 0.02, 0.14, 0.17, "wood")
+            for v in (0.0, wide - 0.03):
+                put("bench end", 0, deep, v, v + 0.03, 0, 0.43, "wood")
+            put("hook board", 0, 0.02, 0, wide, 1.62, 1.72, "wood")
+            for k in range(6):
+                put("hook", 0.02, 0.07, 0.08 + k * 0.16, 0.10 + k * 0.16, 1.64, 1.67, "black")
+        elif kind == "basin":
+            put("basin cabinet", 0, deep, 0, wide, 0.30, 0.80, "wood")
+            pad("basin", 0, deep, 0, wide, 0.80, 0.88, "ceramic", 0.02)
+            put("bowl", 0.10, deep - 0.05, 0.22, wide - 0.22, 0.879, 0.882, "steel")
+            put("mirror", 0, 0.02, 0.05, wide - 0.05, 1.10, 1.95, "steel")
+        elif kind == "toilet":
+            put("cistern", 0, 0.14, -0.10, wide + 0.10, 0, 1.05, "panel")
+            pad("toilet", 0.12, deep, 0.0, wide, 0.16, 0.42, "ceramic", 0.12)
+            pad("lid", 0.16, deep, 0.005, wide - 0.005, 0.41, 0.45, "ceramic", 0.018)
+        elif kind == "shower":
+            x0, t0, x1, t1 = box
+            self.box("shower floor", *box, 0.006, 0.014, "slate")
+            self.box("shower glass", x0, t0, x0 + 0.01, t1, 0.02, 2.0, "clear")
+            self.box("shower glass", x0, t0, x1 - 0.55, t0 + 0.01, 0.02, 2.0, "clear")
+            for a, b in ((x0 - 0.01, t0 - 0.01), (x1 - 0.56, t0 - 0.01), (x0 - 0.01, t1 - 0.02)):
+                self.box("shower post", a, b, a + 0.02, b + 0.02, 0.0, 2.0, "steel")
+            self.pipe("shower pipe", x1 - 0.06, t1 - 0.45, 0.9, 2.1, 0.012, "steel")
+        elif kind == "washer":
+            pad("washer", 0, deep, 0, wide, 0.01, 0.85, "ceramic", 0.015)
+            put("washer door", deep, deep + 0.012, 0.15, wide - 0.15, 0.30, 0.60, "slate")
+        else:
+            raise ValueError(kind)
+
+    def build(self):
+        self.shell()
+        self.partitions()
+        self.fire()
+        self.loft()
+        for item in PLAN["furniture"]:
+            self.furnish(item)
+
+
+class Storage(Builder):
+    """The room under the deck, too low by 2 cm to count as floor area."""
+
+    def build(self, ajar):
+        x0, t0, x1, t1 = STORAGE["walls"]
+        w, high, doors = STORAGE["wall"], STORAGE["height"], STORAGE["doors"]
+        self.box("storage floor", x0 - 0.05, t0 - 0.04, x1 + 0.05, t1, -0.80, 0.0, "concrete")
+        self.box("storage wall", x0, t1 - w, x1, t1, 0, high, "concrete", True)
+        for a, b, skin in ((x0 + 0.03, x0 + w, x0), (x1 - w, x1 - 0.03, x1 - 0.03)):
+            self.box("storage wall", a, t0 + 0.03, b, t1 - w, 0, high, "concrete", True)
+            self.box("storage skin", skin, t0, skin + 0.03, t1, -0.02, high, "weathered", True)
+        a = x0 + 0.03
+        for b, c in [*doors, (x1 - 0.03, x1 - 0.03)]:
+            for near, far, mat in ((t0, t0 + 0.06, "weathered"), (t0 + 0.06, t0 + 0.14, "pine")):
+                self.box("storage front", a, near, b, far, -0.02, high, mat, True)
+                self.box("storage front", b, near, c, far, 1.80, high, mat, True)
+            a = c
+        for b, c in doors:
+            for u0, u1, z0, z1 in ((b - 0.07, b, 0, 1.87), (c, c + 0.07, 0, 1.87), (b, c, 1.80, 1.87)):
+                self.box("storage frame", u0, t0 - 0.04, u1, t0 + 0.14, z0, z1, "black", True)
+            leaf = (c - b) / 2 - 0.01
+            if ajar:
+                for u, grip in ((b, 0.05), (c - 0.05, -0.04)):
+                    self.box("storage door", u, t0 - 0.04 - leaf, u + 0.05, t0 - 0.04, 0.02, 1.78, "grey boards")
+                    self.box("grip", u + grip, t0 - leaf + 0.04, u + grip + 0.04, t0 - leaf + 0.07, 0.85, 1.10, "metal")
+            else:
+                for u, grip in ((b, leaf - 0.10), (c - leaf, 0.07)):
+                    self.box("storage door", u, t0 - 0.07, u + leaf, t0 - 0.02, 0.02, 1.78, "grey boards")
+                    self.box("grip", u + grip, t0 - 0.11, u + grip + 0.03, t0 - 0.07, 0.85, 1.10, "metal")
+        if self.cut is None:
+            self.box("storage ceiling", x0 + w, t0 + 0.14, x1 - w, t1 - w, high, high + 0.02, "panel")
+            self.box("storage lamp", 2.6, 1.55, 4.6, 1.63, high - 0.04, high, "lamp")
+        if ajar:
+            for item in STORAGE["furniture"]:
+                self.stow(item)
+
+    def stow(self, item):
+        kind, box = item["kind"], item["box"]
+        x0, t0, x1, t1 = box
+        if kind == "hull":
+            self.hull(item["name"], box, *item["z"], item["color"], item["power"])
+            if item["name"] == "kayak":
+                self.hull("cockpit", ((x0 + x1) / 2 - 0.35, t0 + 0.10, (x0 + x1) / 2 + 0.45, t1 - 0.10), item["z"][1] - 0.06, item["z"][1] + 0.015, "black", 2.0)
+        elif kind == "brackets":
+            for z in item["z"]:
+                for x in (x0, x1):
+                    self.box("bracket", x, t0, x + 0.04, t1, z - 0.04, z, "black")
+        elif kind == "crate":
+            self.soft("crate", *box, 0.0, 0.40, "crate", 0.02)
+            self.soft("crate lid", x0 - 0.01, t0 - 0.01, x1 + 0.01, t1 + 0.01, 0.39, 0.44, "slate", 0.015)
+        elif kind == "shelves":
+            for t in (t0, t1 - 0.03):
+                self.box("shelf end", x0, t, x1, t + 0.03, 0, 1.62, "wood")
+            for k, z in enumerate((0.12, 0.50, 0.88, 1.26, 1.60)):
+                self.box("shelf", x0, t0, x1, t1, z, z + 0.022, "wood")
+                for n in range(3) if k < 4 else ():
+                    t = t0 + 0.07 + 0.37 * n
+                    self.soft("box", x0 + 0.04, t, x1 - 0.03, t + 0.31, z + 0.022, z + 0.20 + 0.03 * ((n + k) % 3), ("crate", "teal", "wood", "mustard")[(2 * k + n) % 4], 0.015)
+        elif kind == "chairs":  # folded garden chairs, on edge against the end wall
+            for k in range(4):
+                x = x1 - 0.09 * (k + 1)
+                for t in (t0, t1 - 0.04):
+                    self.box("chair side", x, t, x + 0.05, t + 0.04, 0.0, 1.12, "wood")
+                for n in range(9):
+                    self.box("chair slat", x + 0.012, t0 + 0.04, x + 0.032, t1 - 0.04, 0.14 + 0.108 * n, 0.22 + 0.108 * n, "wood")
+        elif kind == "jackets":
+            self.box("hook board", x1 - 0.02, t0, x1, t1, 1.58, 1.66, "wood")
+            for k, mat in enumerate(("coral", "mustard", "coral")):
+                t = t0 + 0.02 + 0.30 * k
+                for a, b in ((0.0, 0.125), (0.135, 0.26)):
+                    self.soft("life jacket", x0 - 0.01, t + a, x1 - 0.02, t + b, 1.06, 1.42, mat, 0.035)
+                for a, b in ((0.01, 0.075), (0.185, 0.25)):
+                    self.soft("life jacket", x0 + 0.02, t + a, x1 - 0.02, t + b, 1.36, 1.58, mat, 0.025)
+                for z in (1.14, 1.27):
+                    self.box("strap", x0 - 0.015, t - 0.003, x1 - 0.02, t + 0.263, z, z + 0.03, "black")
+        else:
+            raise ValueError(kind)

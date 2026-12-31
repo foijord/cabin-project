@@ -5,5 +5,6 @@ export default defineConfig({
   base: "/cabin-project/",
   build: {
     chunkSizeWarningLimit: 800,
+    rollupOptions: { input: ["index.html", "cabin.html"] }, // the terrain, and the new cabin to walk around in
   },
 });

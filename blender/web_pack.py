@@ -1,0 +1,228 @@
+"""Pack what web_model.py made into the few files the page loads: shapes in one binary file, and pictures.
+
+uv run --no-project --with pillow --with numpy python blender/web_pack.py RAW_DIR OUT_DIR
+
+Pictures hold light, squeezed so that both a dark room and a sunny lawn fit in 8 bits: see squeeze().
+"""
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import new_cabin as nc
+
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+OUT.mkdir(parents=True, exist_ok=True)
+GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
+Image.MAX_IMAGE_PIXELS = None
+site = json.loads((Path(__file__).resolve().parent / "site.json").read_text())
+
+
+def gain(name):
+    return GAIN.get(name, 2.0)
+
+
+def squeeze(name, light):
+    x = gain(name) * np.maximum(light.astype("f4"), 0)
+    return (np.sqrt(x / (1 + x)) * 255).round().astype("u1")
+
+
+def save(name, pixels, quality):
+    """The picture at full size, and at half size for phones."""
+    picture = Image.fromarray(pixels)
+    for suffix, size in (("", picture.size), ("-small", (picture.width // 2, picture.height // 2))):
+        picture.resize(size, Image.LANCZOS).save(OUT / f"{name}{suffix}.webp", quality=quality, method=5, use_sharp_yuv=True)
+    return [round((OUT / f"{name}{suffix}.webp").stat().st_size / 1e6, 2) for suffix in ("", "-small")]
+
+
+def double(a):
+    """Twice the size, straight lines between the old points."""
+    out = np.stack([np.asarray(Image.fromarray(a[..., k].astype("f4")).resize((a.shape[1] * 2, a.shape[0] * 2), Image.BILINEAR)) for k in range(3)], -1)
+    return out
+
+
+def painted(name):
+    raw = np.load(RAW / f"{name}.npz")
+    light = raw["colour"].astype("f4") * double(raw["light"]) + double(raw["glow"])
+    return save(name, squeeze(name, light), 96 if name == "cabin-in" else 94)
+
+
+def seen_from_above(name):
+    light = np.load(RAW / f"{name}.npz")["light"].astype("f4")
+    if name == "above-wide" and (RAW / "above-near.npz").exists():
+        # The far picture has no blades of grass, which makes it lighter. Bring its greens to the colour they have in the near one.
+        other = np.load(RAW / "above-near.npz")
+        (x0, _, x1, y1), (a0, b0, a1, b1) = np.load(RAW / f"{name}.npz")["window"], other["window"]
+        fine = light.shape[1] / (x1 - x0)
+        box = [round(v * fine) for v in (a0 - x0, y1 - b1, a1 - x0, y1 - b0)]
+        mine = light[box[1] : box[3], box[0] : box[2]]
+        near = np.stack([np.asarray(Image.fromarray(other["light"][..., k].astype("f4")).resize((mine.shape[1], mine.shape[0]), Image.BOX)) for k in range(3)], -1)
+        green = lambda a: np.clip((a[..., 1] / np.maximum(np.maximum(a[..., 0], a[..., 2]), 1e-4) - 1.08) / 0.2, 0, 1)
+        both = (green(mine) > 0.9) & (green(near) > 0.9) & (near[..., 1] > 0.02)
+        change = np.median(near[both], 0) / np.median(mine[both], 0)
+        print(f"far greens times {np.round(change, 2)}, from {both.sum()} places")
+        light *= 1 + (change - 1) * green(light)[..., None]
+    return save(name, squeeze(name, light), 88)
+
+
+def horizon(name):
+    """The whole round, with most of its rows close to the horizon, where there is something to see: the height goes with the square of the row."""
+    light = np.load(RAW / f"{name}.npz")["light"].astype("f4")
+    tall = light.shape[0]
+    row = (np.arange(tall // 2) + 0.5) / (tall // 2) * 2 - 1
+    at = np.clip((np.sign(row) * row**2 + 1) / 2 * tall - 0.5, 0, tall - 1)
+    low = np.floor(at).astype(int)
+    part = (at - low)[:, None, None]
+    return save(name, squeeze(name, light[low] * (1 - part) + light[np.minimum(low + 1, tall - 1)] * part), 93)
+
+
+def trees(name):
+    raw = np.load(RAW / "trees.npz")
+    sheet = raw["sheet"].astype("f4")
+    alpha = np.clip(sheet[..., 3:], 0, 1)
+    colour = sheet[..., :3] / np.maximum(alpha, 1e-3)
+    weight = (alpha > 0.35).astype("f4")
+    known = np.where(weight > 0, colour, 0)
+    for step in (1, 2, 4, 8, 16):  # let the colour of the leaves run out over the clear parts, or their rims would go dark
+        total, share = known * weight, weight.copy()
+        for axis in (0, 1):
+            total = total + np.roll(total, step, axis) + np.roll(total, -step, axis)
+            share = share + np.roll(share, step, axis) + np.roll(share, -step, axis)
+        known = np.where(weight > 0, known, total / np.maximum(share, 1e-6))
+        weight = np.maximum(weight, (share > 0).astype("f4"))
+    return save("trees", np.concatenate([squeeze(name, known), (alpha * 255).round().astype("u1")], -1), 88)
+
+
+class Pack:
+    """Shapes one after another in a single file, with a list of where each begins."""
+
+    def __init__(self):
+        self.data, self.items = bytearray(), {}
+
+    def put(self, array):
+        while len(self.data) % 4:
+            self.data.append(0)
+        at = len(self.data)
+        self.data += array.tobytes()
+        return at
+
+    def shape(self, name, rows, index, columns):
+        place = rows[:, :3]
+        low, high = place.min(0), place.max(0)
+        step = np.maximum(high - low, 1e-6) / 65535
+        whole = np.zeros((len(rows), 4), "u2")
+        whole[:, :3] = np.round((place - low) / step)
+        item = {"points": len(rows), "corners": len(index), "low": low.tolist(), "step": step.tolist(), "place": self.put(whole)}
+        if columns == "uv":
+            item["uv"] = self.put(np.round(np.clip(rows[:, 3:5], 0, 1) * 65535).astype("u2"))
+        if columns == "normal":
+            turned = np.zeros((len(rows), 4), "i1")
+            turned[:, :3] = np.round(rows[:, 3:6] * 127)
+            item["normal"] = self.put(turned)
+        wide = len(rows) > 65535
+        item["index"], item["wide"] = self.put(index.astype("u4" if wide else "u2")), wide
+        self.items[name] = item
+
+
+pack, jobs = Pack(), {}
+for file in sorted(RAW.glob("*.npz")):
+    name = file.stem
+    if name in ("trees", "horizon") or name.startswith("above-"):
+        jobs[name] = {"trees": trees, "horizon": horizon}.get(name, seen_from_above)
+        continue
+    raw = np.load(file)
+    columns = "normal" if name.endswith(("-clear", "-dark")) else "" if name.startswith("ground-") else "uv"
+    used, index = np.unique(raw["index"], return_inverse=True)
+    rows = raw["rows"][used]
+    if columns == "uv":
+        rows[:, 4] = 1 - rows[:, 4]  # counted from the top of the picture
+    pack.shape(name, rows, index.ravel(), columns)
+    if columns == "uv":
+        jobs[name] = painted
+with ThreadPoolExecutor(5) as pool:
+    for (name, _), size in zip(jobs.items(), pool.map(lambda job: job[1](job[0]), jobs.items())):
+        print(f"{name:14s} {size[0]:6.2f} MB, {size[1]:5.2f} MB for phones")
+
+
+
+def light_in_rooms(origin, across, inland, floor):
+    """How light it is in each room, for the eye to adapt to: the middle value over its walls, floor and furniture."""
+    raw = np.load(RAW / "cabin-in.npz")
+    at, index = raw["rows"], raw["index"].reshape(-1, 3)
+    place, spot = at[:, :3][index], at[:, 3:5][index]
+    size = np.linalg.norm(np.cross(place[:, 1] - place[:, 0], place[:, 2] - place[:, 0]), axis=1)
+    level = (raw["light"].astype("f4") * raw["colour"][::2, ::2].astype("f4") + raw["glow"]) @ np.array([0.2126, 0.7152, 0.0722], "f4")
+    rng = np.random.default_rng(1)
+    pick = rng.choice(len(index), 60000, p=size / size.sum())
+    u, v = rng.random((2, len(pick), 1))
+    u, v = np.where(u + v > 1, 1 - u, u), np.where(u + v > 1, 1 - v, v)
+    mix = lambda a: a[pick, 0] + (a[pick, 1] - a[pick, 0]) * u + (a[pick, 2] - a[pick, 0]) * v
+    where, on = mix(place), mix(spot)
+    tall, wide = level.shape
+    seen = level[np.clip(((1 - on[:, 1]) * tall).astype(int), 0, tall - 1), np.clip((on[:, 0] * wide).astype(int), 0, wide - 1)]
+    x, t, h = (where[:, :2] - origin) @ across, (where[:, :2] - origin) @ inland, where[:, 2] - floor
+    out = []
+    for room in nc.PLAN["rooms"]:
+        inside, ring = np.zeros(len(x), bool), np.array(room["ring"], float)
+        middle = ring.mean(0)
+        ring = ring + np.sign(ring - middle) * 0.02  # with the walls themselves
+        for (x0, t0), (x1, t1) in zip(ring, np.roll(ring, -1, 0)):
+            with np.errstate(divide="ignore", invalid="ignore"):
+                inside ^= ((t0 > t) != (t1 > t)) & (x < (x1 - x0) * (t - t0) / (t1 - t0) + x0)
+        inside &= (h > 0.3) & (h < 2.2)
+        out.append(round(float(np.median(seen[inside])), 5))
+        print(f"light in {room['name']:24s} {out[-1]:.4f} from {inside.sum()} spots")
+    up = (t > nc.LOFT["from"]) & (h > nc.LOFT["floor"])
+    out.append(round(float(np.median(seen[up])), 5))
+    print(f"light in the hems {out[-1]:.4f} from {up.sum()} spots")
+    return out
+
+
+points = {k: np.array(v, float) for k, v in site["points"].items()}
+across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
+to_sea = np.array([-across[1], across[0]])
+edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])
+sea = float((points["FNE"] - points["MN"])[:2] @ to_sea) - nc.WALL
+deck, floor, store = nc.levels(3.62, points["T1"][2], nc.PLAN["deck"]["lift"])
+own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
+wall = float((points["FNE"] - points["MN"])[:2] @ to_sea)
+model = {
+    "gain": {name: gain(name) for name in jobs},
+    "shapes": pack.items,
+    # the cabin's own axes: a point at x across and t inland from the sea front is origin + across * x + inland * t
+    "cabin": {"origin": own(0, sea), "across": across.tolist(), "inland": (-to_sea).tolist(), "floor": floor, "deck": deck,
+              "half": nc.HALF, "long": nc.LONG, "wall": nc.WALL, "loft": nc.LOFT, "slope": nc.SLOPE, "ridge": nc.RIDGE, "ceiling": nc.CEILING, "rooms": nc.PLAN["rooms"]},
+    # the storage's axes start at the west corner of the deck's front edge
+    "storage": {"origin": points["T3"][:2].tolist(), "across": edge.tolist(), "inland": [float(edge[1]), float(-edge[0])], "floor": store, **{k: nc.STORAGE[k] for k in ("walls", "wall", "height")}},
+    # the outline of the deck, as in build_scene.py
+    "deck": [own(nc.OUT, wall), *[points[k][:2].tolist() for k in ("T0", "T1", "T2", "T3")], *site["terrace_west"], own(-6.3, wall - 1.3), own(-nc.OUT, wall - 1.3), own(-nc.OUT, wall)],
+}
+if (RAW / "cabin-in.npz").exists():
+    model["cabin"]["light"] = light_in_rooms(np.array(own(0, sea)), across, -to_sea, floor)
+for name in ("near", "wide"):
+    if (RAW / f"above-{name}.npz").exists():
+        model.setdefault("above", {})[name] = np.load(RAW / f"above-{name}.npz")["window"].tolist()
+if (RAW / "trees.npz").exists():
+    raw = np.load(RAW / "trees.npz")
+    sizes, stand = raw["sizes"], raw["stand"]
+    # the part of its picture that each kind fills, over all sides: as wide as the furthest twig, and up to the top
+    tiles = (raw["sheet"][..., 3] > 0.06).reshape(8, -1, len(sizes), raw["sheet"].shape[1] // len(sizes)).any(0)  # rows, kinds, columns
+    kinds = []
+    for number, (wide, high) in enumerate(sizes):
+        rows, columns = np.where(tiles[:, number])
+        middle = (tiles.shape[2] - 1) / 2
+        kinds.append([round(float(v), 3) for v in (wide, high, min(1, 2 * (abs(columns - middle).max() + 3) / tiles.shape[2]), min(1, 1 - (rows.min() - 3) / tiles.shape[0]))])
+    # a tree on its own gets this much of the light it had alone under the sky, and one deep in the forest less; measured against renders
+    apart = np.hypot(*(stand[:, None, :2] - stand[None, :, :2]).transpose(2, 0, 1))
+    crowd = np.clip(np.exp(-((apart / 7) ** 2)).sum(1) - 1, 0, 4) / 4
+    light = 0.60 - 0.25 * crowd
+    model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[round(float(v), 2) for v in (*row, bright)] for row, bright in zip(stand, light)]}
+(OUT / "shapes.bin").write_bytes(pack.data)
+model["files"] = {file.name: file.stat().st_size for file in sorted(OUT.iterdir()) if file.suffix in (".bin", ".webp")}  # for the progress bar
+(OUT / "model.json").write_text(json.dumps(model, separators=(",", ":")))
+print(f"shapes {len(pack.data) / 1e6:.2f} MB, list {(OUT / 'model.json').stat().st_size / 1e3:.0f} kB")
+for name, item in pack.items.items():
+    print(f"  {name:16s} {item['points']:7d} points {item['corners'] // 3:7d} triangles")

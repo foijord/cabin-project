@@ -1,0 +1,224 @@
+/** Fetches the model made by blender/web_model.py and blender/web_pack.py. Metres, x east, y north, z up from the sea. */
+import * as THREE from "three";
+
+export interface Axes {
+  origin: [number, number];
+  across: [number, number];
+  inland: [number, number];
+  floor: number;
+}
+interface Shape {
+  points: number;
+  corners: number;
+  low: number[];
+  step: number[];
+  place: number;
+  uv?: number;
+  normal?: number;
+  index: number;
+  wide: boolean;
+}
+export interface Room {
+  name: string;
+  label: [number, number];
+  ring: [number, number][];
+}
+export interface Model {
+  gain: Record<string, number>;
+  files: Record<string, number>;
+  shapes: Record<string, Shape>;
+  cabin: Axes & { deck: number; half: number; long: number; wall: number; loft: { from: number; floor: number }; slope: number; ridge: number; ceiling: number; rooms: Room[]; light?: number[] };
+  storage: Axes & { walls: [number, number, number, number]; wall: number; height: number };
+  deck: [number, number][];
+  above: { near: number[]; wide: number[] };
+  trees: { turns: number; kinds: [number, number, number, number][]; stand: number[][] };
+}
+
+const folder = new URL("cabin/", document.baseURI);
+
+export class Store {
+  model!: Model;
+  private shapes!: ArrayBuffer;
+  private have = 0;
+  private want = 1;
+  constructor(private progress: (share: number) => void) {}
+
+  async open(first: string[]) {
+    this.model = await (await this.ask("model.json")).json();
+    const size = (name: string) => this.model.files[name] ?? 0;
+    this.want = [...first.map((n) => `${n}.webp`), "shapes.bin"].reduce((sum, name) => sum + size(name), 0);
+    this.shapes = await this.bytes("shapes.bin");
+  }
+
+  private async ask(name: string) {
+    const answer = await fetch(new URL(name, folder));
+    if (!answer.ok) throw new Error(`${name} could not be fetched (${answer.status})`);
+    return answer;
+  }
+
+  /** A whole file. On a weak connection a download can break off, so it is tried a few times. */
+  private async bytes(name: string): Promise<ArrayBuffer> {
+    for (let tries = 1; ; tries++) {
+      const before = this.have;
+      try {
+        return await this.download(name);
+      } catch (error) {
+        this.have = before;
+        if (tries === 4) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 700 * tries));
+      }
+    }
+  }
+
+  private async download(name: string): Promise<ArrayBuffer> {
+    const answer = await this.ask(name);
+    if (!answer.body) return answer.arrayBuffer();
+    const reader = answer.body.getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      size += value.length;
+      this.have += value.length;
+      this.progress(Math.min(1, this.have / this.want));
+    }
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return all.buffer;
+  }
+
+  async picture(name: string, sharp: number): Promise<THREE.Texture> {
+    const address = URL.createObjectURL(new Blob([await this.bytes(`${name}.webp`)], { type: "image/webp" }));
+    const image = new Image();
+    image.src = address;
+    await image.decode();
+    const texture = new THREE.Texture(image);
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.flipY = false;
+    texture.anisotropy = sharp;
+    texture.needsUpdate = true;
+    URL.revokeObjectURL(address); // the picture is decoded: the address has done its work
+    return texture;
+  }
+
+  shape(name: string): THREE.BufferGeometry {
+    const s = this.model.shapes[name];
+    const made = new THREE.BufferGeometry();
+    made.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(this.shapes, s.place, s.points * 4), 4, true));
+    if (s.uv !== undefined) made.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(this.shapes, s.uv, s.points * 2), 2, true));
+    if (s.normal !== undefined) made.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(this.shapes, s.normal, s.points * 4), 4, true));
+    made.setIndex(new THREE.BufferAttribute(s.wide ? new Uint32Array(this.shapes, s.index, s.corners) : new Uint16Array(this.shapes, s.index, s.corners), 1));
+    return made;
+  }
+
+  /** A mesh in its right place: the points are kept as fractions of the box they fill. */
+  mesh(name: string, material: THREE.Material): THREE.Mesh {
+    const s = this.model.shapes[name];
+    const made = new THREE.Mesh(this.shape(name), material);
+    made.position.fromArray(s.low);
+    made.scale.set(s.step[0] * 65535, s.step[1] * 65535, s.step[2] * 65535);
+    made.name = name;
+    made.updateMatrixWorld();
+    made.matrixAutoUpdate = false;
+    return made;
+  }
+}
+
+/** Triangles sorted into squares of one metre, so that finding the floor or a wall close by takes no time, also on a phone. */
+export class Solid {
+  private squares = new Map<number, number[]>();
+  private corners: Float32Array;
+  private from = new THREE.Vector3();
+  private e1 = new THREE.Vector3();
+  private e2 = new THREE.Vector3();
+  private p = new THREE.Vector3();
+  private q = new THREE.Vector3();
+
+  constructor(meshes: THREE.Mesh[]) {
+    const count = meshes.reduce((sum, mesh) => sum + mesh.geometry.index!.count, 0);
+    this.corners = new Float32Array(count * 3);
+    let n = 0;
+    for (const { geometry, position, scale } of meshes) {
+      const at = geometry.getAttribute("position");
+      const index = geometry.index!;
+      for (let i = 0; i < index.count; i++) {
+        const k = index.getX(i);
+        this.corners[n++] = at.getX(k) * scale.x + position.x;
+        this.corners[n++] = at.getY(k) * scale.y + position.y;
+        this.corners[n++] = at.getZ(k) * scale.z + position.z;
+      }
+    }
+    const c = this.corners;
+    for (let i = 0; i < c.length; i += 9) {
+      const x1 = Math.floor(Math.max(c[i], c[i + 3], c[i + 6]));
+      const y1 = Math.floor(Math.max(c[i + 1], c[i + 4], c[i + 7]));
+      for (let x = Math.floor(Math.min(c[i], c[i + 3], c[i + 6])); x <= x1; x++)
+        for (let y = Math.floor(Math.min(c[i + 1], c[i + 4], c[i + 7])); y <= y1; y++) {
+          const key = x * 4096 + y;
+          const square = this.squares.get(key);
+          if (square) square.push(i);
+          else this.squares.set(key, [i]);
+        }
+    }
+  }
+
+  /** The first triangle on the way: how far it is, and which way it faces. Only for steps of a metre or so, or straight up or down. */
+  hit(from: THREE.Vector3, way: THREE.Vector3, far: number): { far: number; faces: THREE.Vector3 } | null {
+    const { corners: c, e1, e2, p, q } = this;
+    let best = far;
+    let which = -1;
+    const end = from.clone().addScaledVector(way, far);
+    for (let x = Math.floor(Math.min(from.x, end.x)); x <= Math.floor(Math.max(from.x, end.x)); x++)
+      for (let y = Math.floor(Math.min(from.y, end.y)); y <= Math.floor(Math.max(from.y, end.y)); y++)
+        for (const i of this.squares.get(x * 4096 + y) ?? []) {
+          e1.set(c[i + 3] - c[i], c[i + 4] - c[i + 1], c[i + 5] - c[i + 2]);
+          e2.set(c[i + 6] - c[i], c[i + 7] - c[i + 1], c[i + 8] - c[i + 2]);
+          p.crossVectors(way, e2);
+          const det = e1.dot(p);
+          if (Math.abs(det) < 1e-9) continue;
+          this.from.set(from.x - c[i], from.y - c[i + 1], from.z - c[i + 2]);
+          const u = this.from.dot(p) / det;
+          if (u < 0 || u > 1) continue;
+          q.crossVectors(this.from, e1);
+          const v = way.dot(q) / det;
+          if (v < 0 || u + v > 1) continue;
+          const t = e2.dot(q) / det;
+          if (t > 0 && t < best) {
+            best = t;
+            which = i;
+          }
+        }
+    if (which < 0) return null;
+    e1.set(c[which + 3] - c[which], c[which + 4] - c[which + 1], c[which + 5] - c[which + 2]);
+    e2.set(c[which + 6] - c[which], c[which + 7] - c[which + 1], c[which + 8] - c[which + 2]);
+    return { far: best, faces: new THREE.Vector3().crossVectors(e1, e2).normalize() };
+  }
+}
+
+/** From a building's own axes (x across, t inland, h above its floor) to the world. */
+export function place(axes: Axes, x: number, t: number, h: number): THREE.Vector3 {
+  const [ox, oy] = axes.origin;
+  return new THREE.Vector3(ox + axes.across[0] * x + axes.inland[0] * t, oy + axes.across[1] * x + axes.inland[1] * t, axes.floor + h);
+}
+
+/** The other way round. */
+export function within(axes: Axes, p: THREE.Vector3): [number, number, number] {
+  const dx = p.x - axes.origin[0];
+  const dy = p.y - axes.origin[1];
+  return [dx * axes.across[0] + dy * axes.across[1], dx * axes.inland[0] + dy * axes.inland[1], p.z - axes.floor];
+}
+
+export function inside(ring: [number, number][], x: number, y: number): boolean {
+  let hit = false;
+  ring.forEach(([x0, y0], i) => {
+    const [x1, y1] = ring[(i + 1) % ring.length];
+    if (y0 > y !== y1 > y && x < ((x1 - x0) * (y - y0)) / (y1 - y0) + x0) hit = !hit;
+  });
+  return hit;
+}
