@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <title>The new cabin</title>
-    <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to turn, pinch or scroll to zoom, double-tap a point to circle around it, switch on Walk to go on foot, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the path and the steps on the east side, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
+    <meta name="claude:search" content="A 3D model of a cabin by the sea that you can walk around in: the old cabin as it is today, the groundwork, and the new cabin that takes its place. Switch between the three from the same spot. Drag to turn, pinch or scroll to zoom, double-tap a point to circle around it, switch on Walk to go on foot, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the path and the steps on the east side, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <script>
       // A browser keeps this page for a while. If its program is gone because there is a newer version, get the page again, once.
@@ -26,15 +26,16 @@
     <link rel="stylesheet" href="/src/cabin/style.css" />
   </head>
   <body>
-    <canvas id="view" tabindex="0" aria-label="The new cabin in 3D. Use the buttons below to go to a room, the arrow keys to move, and plus and minus to zoom."></canvas>
+    <canvas id="view" tabindex="0" aria-label="The cabin in 3D, today, during the groundwork and as the new one. Use the buttons below to go to a room, the arrow keys to move, and plus and minus to zoom."></canvas>
     <div id="pivot" aria-hidden="true"></div>
-    <div id="labels" hidden></div>
+    <div id="labels" data-show="rooms" hidden></div>
     <header>
-      <h1>The new cabin</h1>
-      <p>12.7 × 6.8 m, three bedrooms and hems. Storage and tank room under the deck.</p>
+      <h1 id="title">The new cabin</h1>
+      <p id="facts">12.7 × 6.8 m, three bedrooms and hems. Storage and tank room under the deck.</p>
       <details>
         <summary>About</summary>
         <p>A sketch to look at and talk about, not a survey or a drawing to build from. The light is a sunny afternoon in July.</p>
+        <p>The cabin as it is today is measured from drone photos, and good to a few centimetres where they show it. How much rock there is to break out is an estimate: nobody has looked into the ground yet.</p>
         <p>Shape of the ground: © Kartverket (CC BY 4.0). Outlines of the buildings: © OpenStreetMap contributors (ODbL). Colours of the trees: adapted from Hovi, Juola and Rautiainen, CC BY 4.0, Mendeley Data 10.17632/nvgjcn5nsx.1, 10.17632/pwfxgzz5fj.2 and 10.17632/bzwd9fx45s.1.</p>
       </details>
     </header>
@@ -44,6 +45,16 @@
         <span style="--color: #c9602a">Sewage, runs down to the tank</span>
         <span style="--color: #8040c8">Sewage, pumped</span>
         <span style="--color: #2f8fe0">Drinking water</span>
+      </div>
+      <section id="dig" aria-label="Steps of the groundwork" hidden>
+        <div id="steps" class="choice" role="group"></div>
+        <p id="dig-text" role="status"></p>
+        <p id="dig-note"></p>
+      </section>
+      <div id="stages" class="choice" role="group" aria-label="What to show">
+        <button id="stage-today" type="button" aria-pressed="false">Today</button>
+        <button id="stage-dig" type="button" aria-pressed="false">Groundwork</button>
+        <button id="stage-new" type="button" aria-pressed="true">New cabin</button>
       </div>
       <div id="row">
         <button id="walk" type="button" aria-pressed="false">Walk</button>

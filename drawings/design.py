@@ -14,6 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "blender"))
 import new_cabin as nc  # noqa: E402
+from digging import PIT, RING_OUT, STORE_PIT, STRIP_LOW, UNDERCUT, amounts, pipe_floor, pit, rock  # noqa: E402, F401
 from new_site import ACROSS, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
 
 PLAN = nc.PLAN
@@ -53,18 +54,18 @@ def roof_top(x):
 OVER_SIDE, OVER_FRONT, OVER_BACK = (PLAN["overhang"][k] for k in ("side", "front", "back"))
 
 # ---- heights above the finished floor ----
-SLAB, SLAB_LOW, EPS_LOW, PIT = -0.020, -0.120, -0.370, -0.570
-STRIP_TOP, STRIP_LOW = -0.900, -1.100
+SLAB, SLAB_LOW, EPS_LOW = -0.020, -0.120, -0.370
+STRIP_TOP = -0.900
 LINTEL = (-0.150, -0.330)
 RING = 0.200, 0.050  # the ring wall and the insulation outside it
-RING_OUT = OUT - 0.068  # flush with the wind barrier
 
 # ---- the storage under the deck ----
 JOINED = STORAGE[3] > -WALL  # it reaches the cabin, so its back wall is the foundation of the cabin there
 STORE_WALL = PLAN["storage"]["wall"]
 STORE_LINING = PLAN["storage"].get("lining", 0.0) if JOINED else 0.0  # insulation and a board on the storage side of that wall
 assert not JOINED or abs(STORAGE[3] - (0.318 - WALL)) < 1e-6, "the back wall of the storage has to stand right under the front wall of the cabin: the last number of its walls is then 5.468"
-STORE_SLAB, STORE_PIT = 0.200, STORE - 0.200 - 0.050 - 0.150
+STORE_SLAB = 0.200
+assert abs(STORE - STORE_SLAB - 0.050 - 0.150 - STORE_PIT) < 1e-9 and abs(EPS_LOW - 0.200 - PIT) < 1e-9 and abs(STRIP_TOP - 0.200 - STRIP_LOW) < 1e-9, "the digging does not fit the layers"
 STORE_ROOF = PLAN["storage"]["roof"]  # the concrete slab over it
 ROOF_HIGH = DECK - PLAN["deck"]["thick"] + STORE_ROOF  # top of that slab at the back wall. The membrane, the rails and the boards lie on it
 FALL = round(max(0.050, 0.01 * (STORAGE[3] - STORAGE[1])), 3)  # how much it drops towards the front, at least 1:100
@@ -132,35 +133,6 @@ POST_T = LOFT_T + 0.05
 LOFT_LOW = LOFT - 0.203  # the ceiling under the loft
 
 CABIN = (-OUT, -WALL, OUT, LONG + WALL)
-
-
-def pipe_floor(x, t):
-    """The bottom of the trenches for the sewer from the annex and the pressure pipe to the road, half a metre wide with sides of 5:1. High where there is none."""
-    x, t = np.asarray(x, float), np.asarray(t, float)
-    out = np.full(np.broadcast(x, t).shape, 99.0)
-    first = next(k for k, q in enumerate(PUMP[1]) if q[0] > STORAGE[2])
-    for run in (PIPES["annex"][1][1:], PUMP[1][first:]):  # the first leg from the annex hangs under its floor
-        for (ax, at, az), (bx, bt, bz) in zip(run, run[1:]):
-            s = np.clip(((x - ax) * (bx - ax) + (t - at) * (bt - at)) / ((bx - ax) ** 2 + (bt - at) ** 2), 0, 1)
-            off = np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at))
-            out = np.minimum(out, az + s * (bz - az) - 0.10 + 5 * np.maximum(off - 0.25, 0))
-    return out
-
-
-def pit(x, t, storage=True):
-    """The bottom of the digging, with sides of 1:1 as if it were all loose ground, and 5:1 in the rock on the west side and by the boundary."""
-    x, t = np.asarray(x, float), np.asarray(t, float)
-    old = today(x, t)
-    rock = np.maximum(np.clip(-1.5 - x, 0, 1) * np.clip(t + 1.5, 0, 1), np.clip(4.5 - to_boundary(x, t), 0, 1))  # steep on the west side, where the rock shows, and close to the boundary
-    cabin = PIT + np.maximum(away(x, t, CABIN) - 0.6, 0) * (1 + 4 * rock)
-    rim = np.abs(np.maximum(np.maximum(-RING_OUT - x, x - RING_OUT), np.maximum(-WALL + 0.068 - t, t - LONG - WALL + 0.068)) + 0.15)  # from the middle of the ring wall
-    trench = STRIP_LOW - 0.15 + np.maximum(rim - 0.50, 0) * (1 + 4 * rock)
-    knoll = 1 + 8 * np.clip(STORAGE[0] - 0.8 - x, 0, 0.5)  # the rock between the deck and the hot tub, which stays
-    store = STORE_PIT + np.maximum(away(x, t, STORAGE) - 0.8, 0) * knoll
-    return np.minimum.reduce([old, grade(x, t), cabin, trench, pipe_floor(x, t), *([store] if storage else [])])
-
-
-UNDERCUT = 0.8 + STRIP_LOW - 0.15 - STORE_PIT  # so far from the storage the foundation of the cabin stands on refilled ground
 
 
 # ---- limits in the zoning plan ----

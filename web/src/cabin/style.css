@@ -171,6 +171,81 @@ button:focus-visible {
   button { min-height: 40px; }
 }
 
+/* one of a few: which stage to show, and which step of the groundwork */
+.choice {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100vw - 28px);
+  margin: 0 auto 10px;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.24);
+}
+
+.choice button {
+  min-height: 40px;
+  padding: 0 18px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.choice button:hover { background: rgba(30, 106, 82, 0.12); }
+
+.choice button[aria-pressed="true"] { background: var(--pine); }
+
+.choice button:focus-visible {
+  outline-color: var(--pine);
+  outline-offset: -3px;
+}
+
+.choice button[aria-pressed="true"]:focus-visible { outline-color: #fff; }
+
+/* on its way */
+.choice .busy { animation: waiting 0.9s ease-in-out infinite alternate; }
+
+@keyframes waiting { to { opacity: 0.35; } }
+
+#dig {
+  width: min(430px, calc(100vw - 28px));
+  margin: 0 auto 10px;
+  padding: 6px 12px 10px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.24);
+  text-align: center;
+}
+
+#steps {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+#steps button {
+  flex: 1;
+  padding: 0 4px;
+}
+
+#steps button::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 7px;
+  border: 1.5px solid #fff;
+  border-radius: 3px;
+  background: var(--color);
+  vertical-align: -1px;
+}
+
+#dig p { margin: 0; font-size: 0.9375rem; }
+
+#dig #dig-note { margin-top: 3px; color: var(--soft); font-size: 0.8125rem; }
+
 /* the point you circle around, shown while you turn or zoom */
 #pivot {
   position: fixed;
@@ -213,8 +288,8 @@ button:focus-visible {
   white-space: nowrap;
 }
 
-/* the names of the rooms, or, with the pipes on, what the pipes are */
-#labels.pipes div:not(.sign), #labels:not(.pipes) .sign { display: none; }
+/* the names of the rooms, what the pipes are, or how much there is to dig */
+#labels:not([data-show="rooms"]) .rooms, #labels:not([data-show="pipes"]) .pipes, #labels:not([data-show="dig"]) .dig { display: none; }
 
 #legend {
   display: flex;
@@ -254,6 +329,40 @@ button:focus-visible {
   h1 { font-size: 1.25rem; }
   header > p { display: none; }
   #labels div { padding: 1px 5px; }
+  .choice button { padding: 0 14px; }
+}
+
+@media (min-width: 760px) and (min-height: 501px) {
+  #dig {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    width: 340px;
+    margin: 0;
+  }
+}
+
+/* a phone held sideways: what does not fit below goes along the top */
+@media (max-height: 500px) {
+  header > p { display: none; }
+  header { padding: 7px 14px 8px; }
+  h1 { font-size: 1.25rem; }
+  #stages {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+  #dig {
+    position: fixed;
+    top: 66px;
+    right: 14px;
+    width: 236px;
+    margin: 0;
+  }
+  #steps { flex-wrap: wrap; }
+  #steps button { flex: 1 0 40%; }
 }
 
 #loading, #problem {
@@ -293,5 +402,5 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }

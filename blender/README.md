@@ -2,7 +2,7 @@
 
 The main cabin, annex, boathouse, terrace, decks, jetty and fence as a Blender model on the Kartverket terrain. It was measured from nine drone photos taken in 2024. The photos are not in this repository. The terrain viewer does not use this model yet, but `web/cabin.html` does: see [Walking around in it](#walking-around-in-it).
 
-The pictures below are renders, not photos. They show the place as it looked in 2024: the garden and the shore as in July, and the annex red with white trim, as it was painted by October.
+The pictures below are renders, not photos. They show the place as it looked in 2024: the garden and the shore as in July, and the annex red with white trim, as it was painted by October. The gravelled yard behind the cabin is newer. It was read off an air photo from 2026.
 
 | With the main cabin | Without it |
 | --- | --- |
@@ -19,9 +19,11 @@ The pictures below are renders, not photos. They show the place as it looked in 
 | Wing on the main cabin | 6.4 × 4.3 m | 6.8 m |
 | Annex | 7.8 × 5.0 m, length from the map | 7.7 m |
 | Boathouse | 6.4 × 3.9 m | 3.1 m |
-| Terrace floor | | 3.45 m |
+| Terrace, on the boards | | 3.36 m |
+| Terrace, top of the raised edge | | 3.45 m |
+| Floor of the front room, and of the rooms behind it | | 3.73 and 4.09 m |
 
-Measured sizes are good to about 2 %, or 30 cm over the length of the cabin. The model follows them to within 15 cm. This is good enough for planning, but it is not a survey.
+Measured sizes are good to about 2 %, or 30 cm over the length of the cabin. `old_cabin.py` builds the main cabin from photos that were flattened onto each of its walls, and follows them to within a few centimetres. An air photo from 2026 agrees with where the buildings, the terrace and the jetty lie. This is good enough for planning, but it is not a survey.
 
 Heights are in NN2000 and good to about 10 cm. They rest on the sea level at the Tregde tide gauge when the photos were taken, and on the 2013 ground on the lawn. Without the lawn they come out up to 10 cm higher. An open surface model from 2023 was not used, only compared: it agrees within 1 cm on the terrace, 7 cm on the jetty and 15 cm on the roof of the main cabin. An earlier version of the model had the buildings 10 to 15 cm too low.
 
@@ -30,8 +32,10 @@ The shore between the terrace by the water and the lawn (`shore.npz`) was worked
 ## What is guessed
 
 - The annex's west end and south side, and if its window frames were painted white too.
-- The main cabin's back walls, its floor level, and the ground underneath it, which shows in the pictures without the cabin.
-- The windows in the main cabin's east wall, which only one photo shows.
+- Most of the main cabin's front room, and the south and east side of the woodshed.
+- How high the yard behind the cabin lies. It was judged from the sill of the back door and is good to 20 or 30 cm.
+- The ground under the main cabin and the terrace. The scan from 2013 shows a garden there, from before the terrace was built. It is taken to slope up from the front edge to the cabin.
+- How deep the rock lies: see [The groundwork](#the-groundwork).
 - The seabed, the far shore and most of the trees.
 - The neighbour's cabin, which is a simplified stand-in.
 
@@ -45,7 +49,7 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
   --width 1920 --samples 64 --out /tmp/existing-VIEW.png --save /tmp/site.blend
 ```
 
-`photo-0044` is the view from the water, `photo-0036` the one from the air and `terrace` the one from the lawn. `--variant cleared` leaves the main cabin out. `--save` also writes the finished model as a Blender file.
+`photo-0044` is the view from the water, `photo-0036` the one from the air and `terrace` the one from the lawn. `--variant cleared` leaves the main cabin out, and `--variant dig` shows the ground dug out for the new one. `--save` also writes the finished model as a Blender file.
 
 ## The new cabin
 
@@ -54,6 +58,7 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 - `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
 - `new_cabin.py` builds the cabin from that file.
 - `new_site.py` places the cabin on the plot, and works out the ground, the deck and the pipes round it.
+- `digging.py` works out what has to be dug and blasted for it: see [The groundwork](#the-groundwork).
 - `ground.py` puts a survey of the plot in place of the national ground data. See [Better ground](../drawings/README.md#better-ground).
 - Views for the new cabin: `arrival` from the parking, `east-side` down the path to the steps by the tank room, `living` inside, `storage` and `storage-inside` for the room under the deck, `tank-room` and `tank-inside` for the room with the sewage tank, `pipes` for the pipes in the ground, `rooms` and `rooms-east` from above with the roof off, `section` for a slice through the middle, and `plan`, `plan-hems` and `plan-storage` straight down.
 
@@ -75,20 +80,30 @@ uv run --no-project --with pillow --with numpy python blender/label_plan.py /tmp
 
 The ground under the cabin and the deck is a guess in these pictures too, also in the slice.
 
-## Walking around in it
+## The groundwork
 
-`web/cabin.html` shows the new cabin in the browser: you can circle around any point from near or far, walk through the rooms, look down into them with the roof off, or see the pipes through the ground. It is made for a touchpad and for a phone: drag to turn, pinch or scroll to zoom, and double-tap a point to circle around it. `Walk` puts you on your feet, and zooming out takes you up again. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
+`digging.py` works out the pit for the new cabin, and how much soil and rock has to go. The model, the page and the drawings all use it.
+
+Nobody has looked into the ground yet. It is taken for bedrock under 20 cm of soil, with sides that stand almost upright in the rock and slope 1:1 in the soil. The numbers at the top of the file can be changed when more is known. This prints the amounts, with the trenches for the pipes:
 
 ```sh
-blender -b --python-exit-code 3 --python blender/build_scene.py -- \
-  --variant new --when 2024-07-21T16:15 --view terrace --width 320 --samples 1 --out /tmp/VIEW.png --save /tmp/new.blend
-for job in cabin yard site neighbour hems rooms ground above-near above-wide trees horizon; do
-  blender -b /tmp/new.blend --python-exit-code 3 --python blender/web_model.py -- --job $job --out /tmp/raw
-done
-uv run --no-project --with pillow --with numpy python blender/web_pack.py /tmp/raw web/public/cabin
+uv run --no-project --with numpy python blender/digging.py
 ```
 
-`web_model.py` works out the light, one part at a time, on an NVIDIA card. After a change outdoors, the jobs `yard site ground above-near stand` are enough: `stand` moves the trees and bushes and keeps the pictures of them. With `--cpu` it uses the processor instead, which is much slower. `web_pack.py` packs the result for the page: about 30 MB for a computer and 13 MB for a phone.
+How thick the soil is makes little difference to how much goes out in all, but a lot to how much of it is rock.
+
+![The pit for the new cabin, from the lawn](renders/lawn-dig.jpg)
+
+## Walking around in it
+
+`web/cabin.html` shows three stages in the browser, and you can switch between them from the same spot: the cabin as it is today, the groundwork, and the new cabin. You can circle around any point from near or far, walk through the rooms, look down into them with the roof off, or see the pipes through the ground. It is made for a touchpad and for a phone: drag to turn, pinch or scroll to zoom, and double-tap a point to circle around it. `Walk` puts you on your feet, and zooming out takes you up again. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
+
+```sh
+blender/bake.sh ~/bake
+uv run --no-project --with pillow --with numpy python blender/web_pack.py ~/bake/raw web/public/cabin
+```
+
+`bake.sh` builds the three scenes and works out the light with `web_model.py`, one part at a time, on an NVIDIA card. That takes more than half an hour. It keeps its raw files, so after a change to the ground, the deck or the garden `blender/bake.sh ~/bake outdoors` is enough, and after a small one only the parts it touches, for instance `blender/bake.sh ~/bake scenes lists new:yard`. `web_pack.py` packs the result for the page. What belongs to one stage only is fetched when it is wanted.
 
 The trees are built from twig and bark pictures in a separate project. Without them the scene is made with no trees.
 

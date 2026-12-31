@@ -6,7 +6,7 @@ import type { Model } from "./model";
 const COLORS: Record<string, number> = { sewer: 0xc9602a, pressure: 0x8040c8, water: 0x2f8fe0, tank: 0xb9cbd6 };
 
 /** One round pipe: a cylinder for every straight piece, and a ball where it turns. */
-function round(run: THREE.Vector3[], thick: number) {
+export function round(run: THREE.Vector3[], thick: number) {
   const parts: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   run.forEach((a, i) => {

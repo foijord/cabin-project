@@ -127,23 +127,55 @@ export function painted(shared: Shared, name: string, map: THREE.Texture, bright
 }
 
 /** The ground, seen from above: a fine picture near the cabin and a coarser one further out. The bottom of the sea is part of it. */
-export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[], wide: THREE.Texture, wideWindow: number[]) {
+export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[], wide: THREE.Texture, wideWindow: number[], rock: number[]) {
   const window = (w: number[]) => new THREE.Vector4(w[0], w[3], 1 / (w[2] - w[0]), 1 / (w[3] - w[1]));
-  return material(shared, "outside", { near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, ...sea(shared) }, PLACE, SEA + /* glsl */ `
-    uniform sampler2D near, wide; uniform vec4 nearWindow, wideWindow; varying vec3 at;
+  return material(shared, "outside", { near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, rock: { value: new THREE.Vector3(...(rock as [number, number, number])) }, ...sea(shared) }, /* glsl */ `
+    varying vec3 at, facing;
+    void main() {
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      at = w.xyz;
+      facing = normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]); // the points are kept as shares of a box, which is not a cube
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`, SEA + /* glsl */ `
+    uniform sampler2D near, wide; uniform vec4 nearWindow, wideWindow; uniform vec3 rock; varying vec3 at, facing;
     vec2 on(vec2 p, vec4 w) { return vec2(p.x - w.x, w.y - p.y) * w.zw; }
     vec3 land(vec2 p) {
       vec2 a = on(p, nearWindow), b = min(a, 1.0 - a);
       return mix(lightIn(texture2D(wide, on(p, wideWindow)).rgb, gain), lightIn(texture2D(near, clamp(a, 0.0, 1.0)).rgb, gain), smoothstep(0.0, 0.02, min(b.x, b.y)));
     }
+    /** A picture taken from above says little about what stands upright. There the rock from a flat place is put up against it, as light as it is round about. */
+    vec3 grain(vec2 p, float coarse, float metre) { // only its grain and cracks, not what is lighter or darker over half a metre
+      vec2 a = on(rock.xy + abs(mod(p, 4.0 * rock.z) - 2.0 * rock.z) - rock.z, nearWindow);
+      return lightIn(textureLod(near, a, coarse).rgb, gain) / max(lightIn(textureLod(near, a, max(coarse, metre)).rgb, gain), vec3(1e-4));
+    }
+    vec2 moved(float k) { return 11.0 * vec2(hash(vec2(k, 1.7)), hash(vec2(k, 8.3))); }
+    vec3 patchOf(vec2 p, float coarse, float metre) { // here one piece of the patch and there another, so that nothing comes back
+      float k = noise(p * 0.8 + 3.0) * 7.0, i = floor(k);
+      vec3 c = mix(grain(p + moved(i), coarse, metre), grain(p + moved(i + 1.0), coarse, metre), smoothstep(0.25, 0.75, k - i));
+      return c * (0.80 + 0.40 * noise(p * vec2(0.8, 1.7) + 20.0)) * (0.88 + 0.24 * noise(p * 4.1));
+    }
+    vec3 upright(vec3 n, float coarse, float metre) {
+      vec2 a = on(at.xy, nearWindow), b = min(a, 1.0 - a);
+      vec3 round_ = mix(lightIn(textureLod(wide, on(at.xy, wideWindow), 3.0).rgb, gain), lightIn(textureLod(near, clamp(a, 0.0, 1.0), metre).rgb, gain), smoothstep(0.0, 0.02, min(b.x, b.y)));
+      float side = smoothstep(0.35, 0.65, abs(n.x) / (abs(n.x) + abs(n.y)));
+      vec3 c = side < 1.0 ? patchOf(at.xz, coarse, metre) : vec3(0.0);
+      if (side > 0.0) c = mix(c, patchOf(at.yz + 5.0, coarse, metre), side);
+      float green = clamp((2.0 * round_.g / max(round_.r + round_.b, 1e-4) - 1.0) * 6.0, 0.0, 1.0); // the colour of what is round about too, but not of grass
+      return c * mix(round_, dot(round_, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.0, 1.0, 0.98), green);
+    }
     void main() {
-      vec3 c;
+      vec3 c, n = normalize(facing);
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);
         vec2 tilt = ripples(p);
         c = mirrored(drowned(land(at.xy + tilt * min(-at.z, 2.5) * 0.8), at), p, tilt);
-      } else c = land(at.xy);
+      } else {
+        c = land(at.xy);
+        float steep = 1.0 - smoothstep(0.42, 0.66, abs(n.z)), dots = float(textureSize(near, 0).x) * nearWindow.z; // of the picture, in a metre
+        float coarse = log2(max(1.0, dots * max(length(dFdx(at)), length(dFdy(at)))));
+        if (steep > 0.0) c = mix(c, upright(n, coarse, log2(dots * 0.47)), steep);
+      }
       gl_FragColor = give(c, 1.0);
     }`);
 }

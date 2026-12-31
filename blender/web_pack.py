@@ -3,6 +3,9 @@
 uv run --no-project --with pillow --with numpy python blender/web_pack.py RAW_DIR OUT_DIR
 
 Pictures hold light, squeezed so that both a dark room and a sunny lawn fit in 8 bits: see squeeze().
+
+What belongs to one stage only, the place as it is today or dug out, has a name that begins with `today-` or `dig-`. Its shapes go into
+a file of their own, which the page fetches when somebody wants to see that stage.
 """
 import hashlib
 import json
@@ -13,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import digging
 import new_cabin as nc
 import new_site
 
@@ -129,21 +133,28 @@ class Pack:
         self.items[name] = item
 
 
-pack, jobs = Pack(), {}
+STAGES = [name for name in ("today", "dig") if (RAW / f"{name}-ground-near.npz").exists()]
+packs, jobs = {name: Pack() for name in ("new", *STAGES)}, {}
 for file in sorted(RAW.glob("*.npz")):
     name = file.stem
-    if name in ("trees", "horizon") or name.startswith("above-"):
+    stage = name.split("-")[0] if name.startswith(("today-", "dig-")) else "new"
+    if stage not in packs or name.endswith("-stand"):
+        continue
+    if name in ("trees", "horizon") or "above-" in name:
         jobs[name] = {"trees": trees, "horizon": horizon}.get(name, seen_from_above)
         continue
     raw = np.load(file)
-    columns = "normal" if name.endswith(("-clear", "-dark")) else "" if name.startswith("ground-") else "uv"
+    columns = "normal" if name.endswith(("-clear", "-dark")) else "" if "ground-" in name else "uv"
     used, index = np.unique(raw["index"], return_inverse=True)
     rows = raw["rows"][used]
     if columns == "uv":
         rows[:, 4] = 1 - rows[:, 4]  # counted from the top of the picture
-    pack.shape(name, rows, index.ravel(), columns)
+    packs[stage].shape(name, rows, index.ravel(), columns)
     if columns == "uv":
         jobs[name] = painted
+if "dig" in packs:
+    for name, (rows, index) in digging.blocks().items():
+        packs["dig"].shape(f"dig-{name}", np.column_stack([rows, np.zeros(len(rows))]) / (1, 1, 1, digging.THICKEST, 1), index.ravel(), "uv")
 with ThreadPoolExecutor(5) as pool:
     for (name, _), size in zip(jobs.items(), pool.map(lambda job: job[1](job[0]), jobs.items())):
         print(f"{name:14s} {size[0]:6.2f} MB, {size[1]:5.2f} MB for phones")
@@ -192,7 +203,9 @@ deck, floor, store = nc.levels(new_site.TODAY_FLOOR, points["T1"][2], nc.PLAN["d
 own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
 model = {
     "gain": {name: gain(name) for name in jobs},
-    "shapes": pack.items,
+    "shapes": packs["new"].items,
+    # the other stages: the shapes that are only there, and which part of the ground the picture from above covers
+    "stages": {name: {"shapes": packs[name].items, "above": np.load(RAW / f"{name}-above-near.npz")["window"].tolist()} for name in STAGES},
     # the cabin's own axes: a point at x across and t inland from the sea front is origin + across * x + inland * t
     "cabin": {"origin": own(0, sea), "across": across.tolist(), "inland": (-to_sea).tolist(), "floor": floor, "deck": deck,
               "half": nc.HALF, "long": nc.LONG, "wall": nc.WALL, "loft": nc.LOFT, "slope": nc.SLOPE, "ridge": nc.RIDGE, "ceiling": nc.CEILING, "rooms": nc.PLAN["rooms"]},
@@ -204,14 +217,34 @@ model = {
     # the outline of the deck, as in build_scene.py
     "deck": [[float(v) for v in new_site.world(*p)] for p in new_site.DECK_RING],
 }
+if "dig" in STAGES:
+    # how much there is to dig, and the new cabin as a few lines in the air above the pit
+    model["dig"] = {k: round(v, 1) for k, v in digging.amounts(trenches=False).items()} | {"soilDepth": digging.SOIL, "thickest": digging.THICKEST}
+    spots = {"storage": ("Storage and tank room", sum(new_site.STORAGE[::2]) / 2, sum(new_site.STORAGE[1::2]) / 2), "cabin": ("Cabin", 0, nc.LONG / 2 + 0.6)}
+    model["dig"]["parts"] = [{"name": spots[k][0], **{name: round(v, 1) for name, v in part.items()}, "at": [round(float(v), 2) for v in (*new_site.world(*spots[k][1:]), new_site.FLOOR + 1.1)]} for k, part in digging.shares().items()]
+    at = lambda x, t, h: [round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + h)]
+    (x0, t0, x1, t1), eave, (a, b, c, d) = new_site.CABIN, nc.RIDGE - nc.SLOPE * nc.OUT, new_site.STORAGE
+    model["outline"] = [
+        *[[at(x0, t0, h), at(x1, t0, h), at(x1, t1, h), at(x0, t1, h), at(x0, t0, h)] for h in (0, eave)],
+        *[[at(x, t, 0), at(x, t, eave)] for x in (x0, x1) for t in (t0, t1)], *[[at(x0, t, eave), at(0, t, nc.RIDGE), at(x1, t, eave)] for t in (t0, t1)], [at(0, t0, nc.RIDGE), at(0, t1, nc.RIDGE)],
+        *[[at(a, b, h), at(c, b, h), at(c, d, h), at(a, d, h), at(a, b, h)] for h in (new_site.STORE, new_site.DECK)], *[[at(x, t, new_site.STORE), at(x, t, new_site.DECK)] for x in (a, c) for t in (b, d)],
+    ]
 if (RAW / "cabin-in.npz").exists():
     model["cabin"]["light"] = light_in_rooms(np.array(own(0, sea)), across, -to_sea, floor)
 for name in ("near", "wide"):
     if (RAW / f"above-{name}.npz").exists():
         model.setdefault("above", {})[name] = np.load(RAW / f"above-{name}.npz")["window"].tolist()
+if "above" in model:
+    model["above"]["rock"] = [-15.35, 11.29, 1.2]  # even, bare rock on the knoll: the page puts it on everything that stands upright. x, y, half its width
 if (RAW / "trees.npz").exists():
     raw = np.load(RAW / "trees.npz")
-    sizes, stand = raw["sizes"], raw["stand"]
+    # where trees stand in any of the stages, and in which: 1 for the new cabin, 2 today, 4 dug out
+    sizes, seen = raw["sizes"], {}
+    for bit, rows in ((1, raw["stand"]), *((bit, np.load(RAW / f"{name}-stand.npz")["stand"]) for name, bit in (("today", 2), ("dig", 4)) if name in STAGES)):
+        for row in rows:
+            key = tuple(np.round(row, 1).tolist())
+            seen[key] = row, seen.get(key, (0, 0))[1] | bit
+    stand, stages = np.array([row for row, _ in seen.values()]), [bits for _, bits in seen.values()]
     # the part of its picture that each kind fills, over all sides: as wide as the furthest twig, and up to the top
     tiles = (raw["sheet"][..., 3] > 0.06).reshape(8, -1, len(sizes), raw["sheet"].shape[1] // len(sizes)).any(0)  # rows, kinds, columns
     kinds = []
@@ -223,8 +256,9 @@ if (RAW / "trees.npz").exists():
     apart = np.hypot(*(stand[:, None, :2] - stand[None, :, :2]).transpose(2, 0, 1))
     crowd = np.clip(np.exp(-((apart / 7) ** 2)).sum(1) - 1, 0, 4) / 4
     light = 0.60 - 0.25 * crowd
-    model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[round(float(v), 2) for v in (*row, bright)] for row, bright in zip(stand, light)]}
-(OUT / "shapes.bin").write_bytes(pack.data)
+    model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[*(round(float(v), 2) for v in (*row, bright)), bits] for row, bright, bits in zip(stand, light, stages)]}
+for name, pack in packs.items():
+    (OUT / ("shapes.bin" if name == "new" else f"shapes-{name}.bin")).write_bytes(pack.data)
 # Every file is named after what is in it. A browser keeps files for a while, and would else put the pictures of one version on the shapes of another.
 model["files"] = {}  # the name the page asks for: the name of the file, and its size for the progress bar
 for file in sorted(OUT.iterdir()):
@@ -237,6 +271,8 @@ for file in OUT.iterdir():
     if file.suffix in (".bin", ".webp") and file.name not in {name for name, _ in model["files"].values()}:
         file.unlink()  # from an earlier version
 (OUT / "model.json").write_text(json.dumps(model, separators=(",", ":")))
-print(f"shapes {len(pack.data) / 1e6:.2f} MB, list {(OUT / 'model.json').stat().st_size / 1e3:.0f} kB")
-for name, item in pack.items.items():
-    print(f"  {name:16s} {item['points']:7d} points {item['corners'] // 3:7d} triangles")
+print(f"list {(OUT / 'model.json').stat().st_size / 1e3:.0f} kB")
+for stage, pack in packs.items():
+    print(f"shapes for {stage}: {len(pack.data) / 1e6:.2f} MB")
+    for name, item in pack.items.items():
+        print(f"  {name:18s} {item['points']:7d} points {item['corners'] // 3:7d} triangles")

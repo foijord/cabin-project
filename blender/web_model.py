@@ -5,6 +5,10 @@ blender -b SITE.blend --python-exit-code 3 --python blender/web_model.py -- --jo
 SITE.blend comes from build_scene.py --variant new --save. Each job writes raw files into DIR; web_pack.py makes the
 files the page loads from them. Jobs: the names in GROUPS, and ground, above, trees and horizon. `stand` only writes
 down again where the trees and bushes stand, and keeps the pictures of them that are in DIR.
+
+The page also shows the place as it is today, and dug out. Those two scenes come from --variant existing and --variant dig,
+and only what is different there is made from them: --stage today --job stand,ground,above-near,house, and --stage dig with
+`pit` instead of `house`. First `list` has to be run once for each of the three scenes, to find out what they have in common.
 """
 import argparse
 import json
@@ -22,6 +26,7 @@ from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import digging  # noqa: E402
 import new_cabin  # noqa: E402
 import new_site  # noqa: E402
 
@@ -30,10 +35,12 @@ args.add_argument("--job", required=True)
 args.add_argument("--out", required=True)
 args.add_argument("--size", type=int, default=4096)
 args.add_argument("--samples", type=int, default=256)
+args.add_argument("--stage", choices=["new", "today", "dig"], default="new", help="which of the three scenes this is")
 args.add_argument("--cpu", action="store_true", help="leave the graphics card alone")
 args = args.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 OUT = Path(args.out)
 OUT.mkdir(parents=True, exist_ok=True)
+NEW, MARK = args.stage == "new", "" if args.stage == "new" else f"{args.stage}-"  # what the names of the files begin with
 scene, started = bpy.context.scene, time.time()
 scene.render.use_persistent_data = False
 scene.tool_settings.use_uv_select_sync = True
@@ -50,6 +57,21 @@ tagged = {o for objects in parts.values() for o in objects}
 others = [o for o in scene.objects if o.type == "MESH" and o not in SPECIAL and o not in tagged]
 NEXT_DOOR = [o for o in others if o.name.startswith("next door")]
 WALK = [o for o in others if o.name.startswith("walk")]  # the path and the steps on the east side, painted as finely as the deck
+
+
+def about(obj):
+    """What tells one thing from another in all three scenes: its name, how many corners it has, and where it lies."""
+    corners = np.array([obj.matrix_world @ Vector(c) for c in obj.bound_box])
+    return f"{obj.name.split('.')[0]} {len(obj.data.vertices)} " + " ".join(f"{v:.2f}" for v in (corners.min(0) + corners.max(0)) / 2 + 0.0)
+
+
+def in_all(objects):
+    """Those that are there in every stage, and those that are only in this one or in two of them."""
+    lists = [set(json.loads(file.read_text())) for file in (OUT / f"list-{name}.json" for name in ("new", "today", "dig")) if file.exists()]
+    same = [all(about(obj) in one for one in lists) for obj in objects]
+    return [o for o, s in zip(objects, same) if s], [o for o, s in zip(objects, same) if not s]
+
+
 points = {k: np.array(v) for k, v in json.loads((HERE / "site.json").read_text())["points"].items()} | new_site.corners()
 across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
 out_to_sea = np.array([-across[1], across[0]])
@@ -57,20 +79,25 @@ SEA = float((points["FNE"] - points["MN"])[:2] @ out_to_sea) - new_cabin.WALL
 edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points["T3"])[:2])  # along the front of the deck
 DECK, FLOOR, STORE = new_cabin.levels(new_site.TODAY_FLOOR, points["T1"][2], new_cabin.PLAN["deck"]["lift"])
 # what each group is made of, and which version of the new cabin stands there while its light is worked out
-GROUPS = {
-    "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"] + WALK, "whole"), "site": ([o for o in others if o not in NEXT_DOOR + WALK], "whole"), "neighbour": (NEXT_DOOR, "whole"),
-    "hems": (parts["hems"], "hems"), "rooms": (parts["rooms"], "rooms"),
-}
+always, only_here = in_all([o for o in others if o not in NEXT_DOOR + WALK])
+if NEW:
+    GROUPS = {
+        "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"] + WALK + only_here, "whole"), "site": (always, "whole"), "neighbour": (NEXT_DOOR, "whole"),
+        "hems": (parts["hems"], "hems"), "rooms": (parts["rooms"], "rooms"), "tub": (parts["tub"], "whole"),
+    }
+else:
+    GROUPS = {"house": (parts["old"] + only_here, "old")} if args.stage == "today" else {"pit": (parts["pit"] + only_here, "pit")}
+    GROUPS = {MARK + name: group for name, group in GROUPS.items()}
 SEE_THROUGH, DARK_GLASS = ("clear glass", "rail glass"), ("glass",)
 WEIGHT = {"felt": 0.45, "concrete": 0.5, "shingle": 0.6, "tiles": 0.6, "cut": 0.4}  # how finely some surfaces are painted, next to 1 for the rest
 
 
 def stage(version):
-    """Show one version of the new cabin, with the storage open and the decks in place."""
+    """Show one version of the new cabin, with the storage open and the decks in place; or today's cabin, or the pit."""
     for obj in scene.objects:
         if "parts" in obj:
-            obj.hide_render = not {version, "open", "decks"} & set(obj["parts"].split())
-    scene.objects["sun"].data.angle = math.radians(0.53 if version == "whole" else 7)
+            obj.hide_render = not {version, "open", "decks", "tub"} & set(obj["parts"].split())
+    scene.objects["sun"].data.angle = math.radians(7 if version in ("hems", "rooms") else 0.53)
 
 
 def use_gpu(samples):
@@ -166,6 +193,8 @@ _store, _tank = new_cabin.STORAGE, new_cabin.STORAGE["room"]
 _middle = (_store["walls"][1] + _store["wall"] + _tank["walls"][1]) / 2  # and under the deck: both sides of the big room, the part behind the tank room, and the tank room
 ROOMS += [Vector((*(points["T3"][:2] + edge * x + np.array([edge[1], -edge[0]]) * t), STORE + 1.4)) for x, t in
           ((2.2, _middle), (4.6, _middle), (3.4, 3.9), (6.7, 3.75), ((_tank["walls"][0] + _store["walls"][2]) / 2, 1.1))]
+if not NEW:  # today only the front room is seen into, through its windows
+    ROOMS = [Vector((*(points["MN"][:2] + across * x + out_to_sea * y), 5.0)) for x, y in ((-1.0, -2.2), (1.2, -3.4), (0.5, -6.0))] if args.stage == "today" else []
 
 
 def tidy(obj):
@@ -186,6 +215,11 @@ def tidy(obj):
     earth = earth.reshape(-1, wide, 3)[::2, ::2] - (0, 0, 0.08)
     count = np.arange(earth.shape[0] * earth.shape[1]).reshape(earth.shape[:2]) + len(points_)
     squares = np.stack([count[:-1, :-1], count[:-1, 1:], count[1:, 1:], count[1:, :-1]], -1).reshape(-1, 4)
+    there, corners = np.zeros(len(land.vertices), bool), np.empty(len(land.loops), "i4")
+    land.loops.foreach_get("vertex_index", corners)
+    there[corners] = True  # where the pit is, the ground has a hole
+    there = there.reshape(-1, wide)[::2, ::2]
+    squares = squares[(there[:-1, :-1] & there[:-1, 1:] & there[1:, 1:] & there[1:, :-1]).ravel()]
     # in triangles, because a face with four corners can be bent, and then its middle does not lie on it
     mesh.calc_loop_triangles()
     shapes = [tuple(t.vertices) for t in mesh.loop_triangles]
@@ -372,15 +406,16 @@ def shape(obj, uv=True, normal=False):
 
 
 def bake_group(name):
+    name = MARK + name
     objects, version = GROUPS[name]
     stage(version)
     use_gpu(args.samples)
     WATER.hide_render = True  # it takes long and changes little
     for modifier in list(GROUND[0].modifiers):  # the grass
         GROUND[0].modifiers.remove(modifier)
-    size = args.size if name != "neighbour" else args.size // 4
+    size = args.size // {"neighbour": 4, "tub": 2}.get(name, 1)
     one = join(name, objects)
-    for kind, materials in (("clear", SEE_THROUGH), ("dark", DARK_GLASS if version == "whole" and name != "cabin" else ())):
+    for kind, materials in (("clear", SEE_THROUGH), ("dark", DARK_GLASS if version in ("whole", "old") and name != "cabin" else ())):
         slots = np.empty(len(one.data.polygons), "i4")
         one.data.polygons.foreach_get("material_index", slots)
         pane = split(one, np.isin(np.array([m.name if m else "" for m in one.data.materials])[slots], materials), f"{name} {kind} glass")
@@ -432,6 +467,30 @@ def by_an_edge(x, t):
     return close
 
 
+def by_the_old_walls(x, t):
+    """Where the ground meets the walls of today's cabin and the edge of its yard."""
+    px, py = new_site.world(x, t)
+    a, b = ((px - points["MN"][0]) * way[0] + (py - points["MN"][1]) * way[1] for way in (across, out_to_sea))
+    walls = ((-2.6, -13.4, 2.62, -0.81), (2.62, -15.78, 7.45, -13.2), (-6.3, -5.25, -2.6, -0.8))
+    off = np.minimum.reduce([np.hypot(np.maximum(np.maximum(x0 - a, a - x1), 0), np.maximum(np.maximum(y0 - b, b - y1), 0)) for x0, y0, x1, y1 in walls])
+    return ((off > 0) & (off < 0.3)) | (np.abs(new_site.beside(px, py, new_site.site["back_yard"]["ring"]) - 0.12) < 0.119)
+
+
+def by_the_pit(x, t):
+    """Along the edge of the pit, where the ground has a hole."""
+    dug = digging.dug(x, t) > 0.06
+    wide = int(np.argmax(np.diff(new_site.world(x, t)[0]) < 0)) + 1  # the ground is a grid, row by row
+    near = dug.reshape(-1, wide)
+    for _ in range(4):
+        grown = near.copy()
+        grown[1:] |= near[:-1]
+        grown[:-1] |= near[1:]
+        grown[:, 1:] |= near[:, :-1]
+        grown[:, :-1] |= near[:, 1:]
+        near = grown
+    return near.ravel()
+
+
 def pokes_through(mesh):
     """How far the ground with fewer points comes up through the crushed stone, the path with its steps, and the paving, at the most. Less than 0 is under them."""
     tree = BVHTree.FromPolygons([tuple(v.co) for v in mesh.vertices], [tuple(p.vertices) for p in mesh.polygons])
@@ -451,7 +510,7 @@ def pokes_through(mesh):
 
 def ground():
     """The shape of the ground with fewer points: about as many as a phone can draw."""
-    for obj, share, name in ((GROUND[0], 0.14, "near"), (GROUND[1], 0.035, "wide")):
+    for obj, share, name in ((GROUND[0], 0.14, "near"), (GROUND[1], 0.035, "wide"))[: 2 if NEW else 1]:
         for modifier in list(obj.modifiers):
             obj.modifiers.remove(modifier)
         fewer = obj.modifiers.new("fewer", "DECIMATE")
@@ -460,7 +519,8 @@ def ground():
             at = np.empty(len(obj.data.vertices) * 3, "f4")
             obj.data.vertices.foreach_get("co", at)
             free = obj.vertex_groups.new(name="may go")
-            free.add(np.flatnonzero(~by_an_edge(*new_site.own(*at.reshape(-1, 3)[:, :2].T))).tolist(), 1.0, "REPLACE")
+            keep = {"new": by_an_edge, "today": by_the_old_walls, "dig": by_the_pit}[args.stage](*new_site.own(*at.reshape(-1, 3)[:, :2].T))
+            free.add(np.flatnonzero(~keep).tolist(), 1.0, "REPLACE")
             fewer.vertex_group, fewer.vertex_group_factor = free.name, 1000
         less = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = less.to_mesh()
@@ -468,9 +528,9 @@ def ground():
         place, index = np.empty(len(mesh.vertices) * 3, "f4"), np.empty(len(mesh.loop_triangles) * 3, "i4")
         mesh.vertices.foreach_get("co", place)
         mesh.loop_triangles.foreach_get("vertices", index)
-        np.savez(OUT / f"ground-{name}.npz", rows=place.reshape(-1, 3), index=index.astype("u4"))
-        print(f"PIECE ground-{name} {len(mesh.vertices)} points, {len(mesh.loop_triangles)} triangles, {time.time() - started:.0f} s")
-        if name == "near":
+        np.savez(OUT / f"{MARK}ground-{name}.npz", rows=place.reshape(-1, 3), index=index.astype("u4"))
+        print(f"PIECE {MARK}ground-{name} {len(mesh.vertices)} points, {len(mesh.loop_triangles)} triangles, {time.time() - started:.0f} s")
+        if name == "near" and NEW:
             high = pokes_through(mesh)
             print("GROUND over what lies on it:", ", ".join(f"{name} {v:.2f} m" for name, v in high.items()))
             assert max(high.values()) < 0, "the ground comes up through the path or the paving"
@@ -482,10 +542,10 @@ ABOVE = {"near": (-27.0, -24.0, 15.0, 36.0, 68, 96), "wide": (-119.0, -106.0, 11
 
 def above(names=("near", "wide")):
     """The ground from straight above, with its grass, and with the shadows of everything that stands on it."""
-    stage("whole")
+    stage({"new": "whole", "today": "old", "dig": "pit"}[args.stage])
     use_gpu(32)
     for obj in scene.objects:
-        if obj.type == "MESH" and obj not in GROUND:
+        if obj.type == "MESH" and obj not in GROUND + parts.get("pit", []):
             obj.visible_camera = False
     WATER.hide_render = True
     camera = scene.camera
@@ -497,9 +557,14 @@ def above(names=("near", "wide")):
             for obj in GROUND:
                 obj.modifiers.clear()
         camera.location, camera.data.ortho_scale = ((x0 + x1) / 2, (y0 + y1) / 2, 150), max(x1 - x0, y1 - y0)
-        light = picture(f"above-{name}", round((x1 - x0) * fine), round((y1 - y0) * fine), samples)[..., :3]
-        np.savez(OUT / f"above-{name}.npz", light=light.astype("f2"), window=np.array([x0, y0, x1, y1]))
-        print(f"PIECE above-{name} {light.shape}, {time.time() - started:.0f} s")
+        light = picture(f"{MARK}above-{name}", round((x1 - x0) * fine), round((y1 - y0) * fine), samples)[..., :3]
+        np.savez(OUT / f"{MARK}above-{name}.npz", light=light.astype("f2"), window=np.array([x0, y0, x1, y1]))
+        print(f"PIECE {MARK}above-{name} {light.shape}, {time.time() - started:.0f} s")
+
+
+def write_list():
+    (OUT / f"list-{args.stage}.json").write_text(json.dumps([about(o) for o in others]))
+    print(f"PIECE list {len(others)} things")
 
 
 KINDS = (("pine", 0), ("pine", 1), ("pine", 2), ("coast pine", 0), ("coast pine", 1), ("birch", 0), ("birch", 1), ("bush", 0), ("bush", 1))
@@ -523,6 +588,10 @@ def standing():
 
 
 def stand_again():
+    if not NEW:
+        rows, _ = standing()
+        np.savez(OUT / f"{MARK}stand.npz", stand=rows)
+        return print(f"PIECE {MARK}stand {len(rows)} trees")
     old, (rows, _) = dict(np.load(OUT / "trees.npz")), standing()  # all of it read before it is written over
     np.savez(OUT / "trees.npz", sheet=old["sheet"], sizes=old["sizes"], stand=rows)
     print(f"PIECE trees {len(rows)} trees, {len(old['stand'])} before, {time.time() - started:.0f} s")
@@ -598,5 +667,5 @@ def horizon():
 
 
 for job in args.job.split(","):
-    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "horizon": horizon}.get(job, lambda: bake_group(job))()
+    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "list": write_list, "horizon": horizon}.get(job, lambda: bake_group(job))()
 print(f"DONE {args.job} {time.time() - started:.0f} s")

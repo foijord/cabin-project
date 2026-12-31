@@ -101,6 +101,7 @@ Photo models added on 8 November 2026 sit on this same DTM. They use OpenStreetM
 ## Not included
 
 - **Orthophoto raster.** Norge i bilder WMS requires a token and is under the Norge digitalt licence. It is not rehosted. On 8 November 2026 the public innsyn client was used to look at the roofs; the image was not copied into this repository. Relief colour is still calculated from the terrain. See [BUILDINGS.md](BUILDINGS.md).
+- **Air photos on the web map of FINN.** On 31 December 2026 the photos of the plot from 1955 to 2026 on [kart.finn.no](https://kart.finn.no/) (map data: Norkart) were looked at. They confirm where the buildings, the terrace and the jetty lie, show that the terrace was built between 2014 and 2017, and show the gravelled yard behind the cabin, which the model has from there. No picture, or part of one, is stored here.
 - **Building footprints.** FKB-Bygning is Norge digitalt-restricted. The INSPIRE Buildings WFS URL still listed by Geonorge, `https://wfs.geonorge.no/skwms1/wfs.inspire-bu-core2d`, returned “UKJENT APPLIKASJON” on 7 November 2026.
 - **Zoning or regulation.** No plan map is used.
 - **Commercial satellite imagery.** None.

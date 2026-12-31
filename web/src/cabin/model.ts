@@ -34,15 +34,23 @@ export interface Model {
   pipes: { kind: string; thick: number; run: number[][] }[];
   tank: number[][];
   deck: [number, number][];
-  above: { near: number[]; wide: number[] };
+  /** What the pictures of the ground cover, and a patch of bare rock in the near one: x, y and half its width. */
+  above: { near: number[]; wide: number[]; rock: number[] };
+  /** Every tree as x, y, z, size, kind, light, and the stages it stands in: 1 for the new cabin, 2 today, 4 while it is dug out, added up. */
   trees: { turns: number; kinds: [number, number, number, number][]; stand: number[][] };
+  /** The place as it is today, and dug out: the shapes that are only there, in a file of their own, and what the picture of the ground covers. */
+  stages: Record<string, { shapes: Record<string, Shape>; above: number[] }>;
+  /** Cubic metres to dig and to fill, the deepest point, the area of the pit, lorry loads, and how much soil is taken to lie on the rock. */
+  dig?: { rock: number; soil: number; fill: number; deepest: number; area: number; loads: number; soilDepth: number; thickest: number; parts: { name: string; rock: number; soil: number; fill: number; deepest: number; at: number[] }[] };
+  /** The new cabin as a few lines. */
+  outline?: number[][][];
 }
 
 const folder = new URL("cabin/", document.baseURI);
 
 export class Store {
   model!: Model;
-  private shapes!: ArrayBuffer;
+  private shapes = new Map<string, ArrayBuffer>(); // by stage, and what is always there under ""
   private have = 0;
   private want = 1;
   constructor(private progress: (share: number) => void) {}
@@ -51,7 +59,17 @@ export class Store {
     this.model = await (await this.ask("model.json", "no-cache")).json(); // always asked for again, so that it names the files of the newest version
     const size = (name: string) => this.model.files[name][1];
     this.want = [...first.map((n) => `${n}.webp`), "shapes.bin"].reduce((sum, name) => sum + size(name), 0);
-    this.shapes = await this.bytes("shapes.bin");
+    this.shapes.set("", await this.bytes("shapes.bin"));
+  }
+
+  /** The shapes of one more stage. */
+  async more(stage: string) {
+    if (!this.shapes.has(stage)) this.shapes.set(stage, await this.bytes(`shapes-${stage}.bin`));
+  }
+
+  private find(name: string): [Shape, ArrayBuffer] {
+    const stage = name.split("-")[0];
+    return stage in this.model.stages ? [this.model.stages[stage].shapes[name], this.shapes.get(stage)!] : [this.model.shapes[name], this.shapes.get("")!];
   }
 
   private async ask(name: string, cache: RequestCache = "default") {
@@ -66,7 +84,7 @@ export class Store {
     for (let tries = 1; ; tries++) {
       const before = this.have;
       try {
-        return await this.download(name);
+        return await this.download(name, tries > 1);
       } catch (error) {
         this.have = before;
         if (tries === 4) throw error;
@@ -75,8 +93,8 @@ export class Store {
     }
   }
 
-  private async download(name: string): Promise<ArrayBuffer> {
-    const answer = await this.ask(this.model.files[name][0]);
+  private async download(name: string, again: boolean): Promise<ArrayBuffer> {
+    const answer = await this.ask(this.model.files[name][0], again ? "reload" : "default"); // a browser can remember that a file was not there
     if (!answer.body) return answer.arrayBuffer();
     const reader = answer.body.getReader();
     const parts: Uint8Array[] = [];
@@ -107,25 +125,25 @@ export class Store {
     texture.colorSpace = THREE.NoColorSpace;
     texture.flipY = false;
     texture.anisotropy = sharp;
-    if (name.startsWith("above")) texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping; // the ground reaches a little further than its picture
+    if (name.includes("above-")) texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping; // the ground reaches a little further than its picture
     texture.needsUpdate = true;
     URL.revokeObjectURL(address); // the picture is decoded: the address has done its work
     return texture;
   }
 
   shape(name: string): THREE.BufferGeometry {
-    const s = this.model.shapes[name];
+    const [s, data] = this.find(name);
     const made = new THREE.BufferGeometry();
-    made.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(this.shapes, s.place, s.points * 4), 4, true));
-    if (s.uv !== undefined) made.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(this.shapes, s.uv, s.points * 2), 2, true));
-    if (s.normal !== undefined) made.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(this.shapes, s.normal, s.points * 4), 4, true));
-    made.setIndex(new THREE.BufferAttribute(s.wide ? new Uint32Array(this.shapes, s.index, s.corners) : new Uint16Array(this.shapes, s.index, s.corners), 1));
+    made.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(data, s.place, s.points * 4), 4, true));
+    if (s.uv !== undefined) made.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(data, s.uv, s.points * 2), 2, true));
+    if (s.normal !== undefined) made.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(data, s.normal, s.points * 4), 4, true));
+    made.setIndex(new THREE.BufferAttribute(s.wide ? new Uint32Array(data, s.index, s.corners) : new Uint16Array(data, s.index, s.corners), 1));
     return made;
   }
 
   /** A mesh in its right place: the points are kept as fractions of the box they fill. */
   mesh(name: string, material: THREE.Material): THREE.Mesh {
-    const s = this.model.shapes[name];
+    const [s] = this.find(name);
     const made = new THREE.Mesh(this.shape(name), material);
     made.position.fromArray(s.low);
     made.scale.set(s.step[0] * 65535, s.step[1] * 65535, s.step[2] * 65535);

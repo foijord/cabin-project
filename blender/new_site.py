@@ -88,6 +88,50 @@ def surveyed(px, py):
     return _between(SURVEY["shift"], float(SURVEY["west"]), float(SURVEY["south"]), float(SURVEY["cell"]), px, py) if SURVEY else np.zeros(np.shape(px))
 
 
+def beside(x, t, ring):
+    """How far a point is from an area, 0 inside it."""
+    x, t = np.asarray(x, float), np.asarray(t, float)
+    off, within = np.full(x.shape, np.inf), np.zeros(x.shape, bool)
+    for (ax, at), (bx, bt) in zip(ring, [*ring[1:], ring[0]]):
+        s = np.clip(((x - ax) * (bx - ax) + (t - at) * (bt - at)) / ((bx - ax) ** 2 + (bt - at) ** 2), 0, 1)
+        off = np.minimum(off, np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at)))
+        if at != bt:
+            within ^= ((at > t) != (bt > t)) & (x < ax + (t - at) * (bx - ax) / (bt - at))
+    return np.where(within, 0.0, off)
+
+
+def _bend(r2):
+    return r2 * np.log(np.maximum(r2, 1e-12)) / 2
+
+
+def _sheet(spots):
+    """The smoothest surface through some (x, y, height)."""
+    q = np.array(spots, float)
+    edge = np.column_stack([np.ones(len(q)), q[:, :2]])
+    full = np.block([[_bend(((q[:, None, :2] - q[None, :, :2]) ** 2).sum(-1)), edge], [edge.T, np.zeros((3, 3))]])
+    return q[:, :2], np.linalg.solve(full, np.concatenate([q[:, 2], np.zeros(3)]))
+
+
+# where the ground lies lower today than in 2013. The gravelled yard behind the cabin is read off an air photo from 2026, and its height is judged from the sill of the back door.
+# Under the deck the scan shows the garden terrace that was there before the deck; now the ground slopes up from the front edge to the cabin. Both are good to 0.2 or 0.3 m.
+LOWERED = [(part["ring"], part["side"], *_sheet(part["heights"])) for part in (site["back_yard"], site["under_deck"])]
+
+
+def taken(px, py):
+    """How much lower the ground lies today than in the data from 2013. 0 where it is measured since."""
+    px, py = np.broadcast_arrays(np.asarray(px, float), np.asarray(py, float))
+    out = np.zeros(px.shape)
+    for ring, side, spots, weights in LOWERED:
+        (x0, y0), (x1, y1) = np.min(ring, 0) - 3, np.max(ring, 0) + 3
+        near = (px > x0) & (px < x1) & (py > y0) & (py < y1)
+        if not near.any():
+            continue
+        x, y = px[near], py[near]
+        level = weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots))
+        out[near] = np.maximum(out[near], national(x, y) - level - side * beside(x, y, ring))
+    return out * (surveyed(px, py) == 0)
+
+
 def shore(px, py):
     """How much the shore lies above the national data."""
     return _between(SHORE["shift"], float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py)
@@ -102,24 +146,12 @@ def within_shore(px, py):
 def today(x, t):
     """Height of today's ground."""
     p = world(x, t)
-    return national(*p) + surveyed(*p) + SEA_LEVEL
+    return national(*p) + surveyed(*p) - taken(*p) + SEA_LEVEL
 
 
 def away(x, t, box):
     x0, t0, x1, t1 = box
     return np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(t0 - t, t - t1), 0))
-
-
-def beside(x, t, ring):
-    """How far a point is from an area, 0 inside it."""
-    x, t = np.asarray(x, float), np.asarray(t, float)
-    off, within = np.full(x.shape, np.inf), np.zeros(x.shape, bool)
-    for (ax, at), (bx, bt) in zip(ring, [*ring[1:], ring[0]]):
-        s = np.clip(((x - ax) * (bx - ax) + (t - at) * (bt - at)) / ((bx - ax) ** 2 + (bt - at) ** 2), 0, 1)
-        off = np.minimum(off, np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at)))
-        if at != bt:
-            within ^= ((at > t) != (bt > t)) & (x < ax + (t - at) * (bx - ax) / (bt - at))
-    return np.where(within, 0.0, off)
 
 
 def _by_the_boundary():
