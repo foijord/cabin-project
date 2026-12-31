@@ -188,8 +188,9 @@ def storage_plan(v, pen="cut", fill="concrete", doors=True, steel=True):
     p, q = d.ROOM_DOOR
     v.box(p, a1 - (e if doors else 0), q, x1, "edge", "white")
     if doors:
-        v.line([(q, x1), (q, x1 + q - p)], "edge")
-        v.line([(q - (q - p) * math.sin(k * math.pi / 24), x1 + (q - p) * math.cos(k * math.pi / 24)) for k in range(13)], "thin")
+        hinge, way = (p, 1) if d.nc.STORAGE["room"]["hinge"] == "from" else (q, -1)
+        v.line([(hinge, x1), (hinge, x1 + q - p)], "edge")
+        v.line([(hinge + way * (q - p) * math.sin(k * math.pi / 24), x1 + (q - p) * math.cos(k * math.pi / 24)) for k in range(13)], "thin")
         v.box(d.TANK[1], d.TANK[0], d.TANK[3], d.TANK[2], "edge", "soft")
     for a, b in d.STORE_DOORS:
         v.box(t0, a, t0 + w, b, "edge", "white")

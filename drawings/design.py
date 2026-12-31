@@ -14,7 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "blender"))
 import new_cabin as nc  # noqa: E402
-from new_site import ACROSS, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
+from new_site import ACROSS, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
 
 PLAN = nc.PLAN
 HALF, LONG, WALL, OUT, SLOPE, CEILING = nc.HALF, nc.LONG, nc.WALL, nc.OUT, nc.SLOPE, nc.CEILING
@@ -543,6 +543,15 @@ def rules(f):
     least("Lid of the sewage tank above the sea", TANK_TOP - SEA_LEVEL, SURGE_FUTURE, "storm surge of 2100, Kristiansand's rules 3.5")
     least("Water traps above the sea", -SEA_LEVEL, SURGE_FUTURE + 0.90, "Kristiansand's rules 3.5")
     least("Door of the tank room, wider than the tank", ROOM_DOOR[1] - ROOM_DOOR[0] - 0.05, TANK[3] - TANK[1])
+    # the path and the steps down the east side
+    most("A step on the east side", STEP, 0.17, "easy to walk outdoors")
+    least("Depth of a step on the east side", WALK["tread"], 0.28, "TEK17 § 8-9 asks for it only with universal design")
+    out.append(("Stride on the east side", 0.60 <= 2 * STEP + WALK["tread"] <= 0.66, f"{2 * STEP + WALK['tread']:.2f} m for twice the height and the depth of a step, 0.60 to 0.66", "rule of thumb"))
+    most("Slope of the path on the east side", 100 * (PAVING - WALK["level"]) / (WALK["start"] - WALK["landing"][0]), 10.0, "easy to walk", " %")
+    least("Free width of the path on the east side", WALK_BOX[2] - WALK_BOX[0] - 0.10, 0.90)
+    least("Room to walk past the open door of the tank room", YARD[0] - STORAGE[2] - (ROOM_DOOR[1] - ROOM_DOOR[0]), 0.90)
+    middle, _, ahead, risers, *_ = stair()
+    least("Path past the foot of the stair from the deck", WALK_BOX[2] - (middle + ahead * 0.28 * (risers - 1))[0], 0.90)
     fits = ROOM[0] + ROOM_LINING < TANK[0] and TANK[2] < ROOM[2] - ROOM_LINING and TANK[3] < ROOM[3] - ROOM_LINING and TANK[1] - ROOM[1] - ROOM_LINING >= 1.0
     out.append(("Tank inside its room, with a metre in front of it", fits, "", ""))
     faults = [name for name, x, t in NUMBERED if LineString([q[:2] for q in PUMP[1]]).distance(Point(x, t)) < 0.3]

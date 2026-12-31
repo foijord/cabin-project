@@ -1,5 +1,5 @@
 {
-  "note": "The rooms of the new cabin, in metres. x runs across, from -3.10 inside the west wall to 3.10 inside the east wall. t runs along, from 0 inside the sea front to 12.10 inside the back wall. Boxes are x0, t0, x1, t1. Heights are above the floor. In the storage, x runs along the front edge of the deck from its west corner and t inward from that edge. Its `walls` are x0, t0, x1, t1 outside. Where they reach in under the cabin, the back wall is the foundation of the cabin and has a `lining` of insulation and a board inside. `beam` is the steel beam under the middle of its roof, `at` from the front edge. `room` is the room for the sewage tank in its front east corner: `walls` are the outside of its west and back wall, `door` is along the east wall, `sill` its threshold, `high` and `inlet` the top of the tank and its inlet over the floor, `yard` the level ground outside the door. `pipes` holds the sewers as points (x, t) in the axes of the cabin: `fall` 60 is 1:60, and what is left over goes into the leg `steep`. The 3D model and the drawings in ../drawings both read this file, so change sizes here and nowhere else. Each window size has a code: give two openings the same code only if they are the same window. `bearing` marks the inner walls that carry the loft. In `deck`, the ring is the outline of the deck, `front` its west and east corner towards the sea, `rails` runs along corners of the ring, `posts` are its posts (x, t), and the stair is `at` metres along the edge that starts in corner `edge`. `bank` is the ground behind the cabin: a level `strip` along the walls, then a slope that rises `rise` metres for every metre until it meets the ground of today. It ends `edge` metres inside the boundary, so where that is close the strip gets narrower and the slope may rise `steepest`.",
+  "note": "The rooms of the new cabin, in metres. x runs across, from -3.10 inside the west wall to 3.10 inside the east wall. t runs along, from 0 inside the sea front to 12.10 inside the back wall. Boxes are x0, t0, x1, t1. Heights are above the floor. In the storage, x runs along the front edge of the deck from its west corner and t inward from that edge. Its `walls` are x0, t0, x1, t1 outside. Where they reach in under the cabin, the back wall is the foundation of the cabin and has a `lining` of insulation and a board inside. `beam` is the steel beam under the middle of its roof, `at` from the front edge. `room` is the room for the sewage tank in its front east corner: `walls` are the outside of its west and back wall, `door` is along the east wall and hinged at its first (`from`) or last end, `sill` its threshold, `high` and `inlet` the top of the tank and its inlet over the floor, `yard` the level ground outside the door. `pipes` holds the sewers as points (x, t) in the axes of the cabin: `fall` 60 is 1:60, and what is left over goes into the leg `steep`. The 3D model and the drawings in ../drawings both read this file, so change sizes here and nowhere else. Each window size has a code: give two openings the same code only if they are the same window. `bearing` marks the inner walls that carry the loft. In `deck`, the ring is the outline of the deck, `front` its west and east corner towards the sea, `rails` runs along corners of the ring, `posts` are its posts (x, t), and the stair is `at` metres along the edge that starts in corner `edge`. `walk` is the way down the east side: a path from the paving by the front door, at `start` along t, down to a level `landing` by the stair from the deck, and then steps down to the yard by the door of the tank room. `x` is from side to side, and the last of the `risers` is the edge of the yard. `bank` is the ground behind the cabin: a level `strip` along the walls, then a slope that rises `rise` metres for every metre until it meets the ground of today. It ends `edge` metres inside the boundary, so where that is close the strip gets narrower and the slope may rise `steepest`.",
   "half": 3.1,
   "long": 12.1,
   "wall": 0.3,
@@ -95,11 +95,12 @@
     "thick": 0.22,
     "ring": [[3.4, -0.3], [3.4, -5.45], [-4.9, -5.45], [-5.2, -3.1], [-6.0, -1.0], [-6.3, 1.0], [-3.4, 1.0], [-3.4, -0.3]],
     "front": [2, 1],
-    "stair": {"edge": 0, "at": 1.0, "width": 1.0},
+    "stair": {"edge": 0, "at": 0.45, "width": 0.9},
     "rails": [[0, 1, 2], [3, 4]],
     "posts": [["S1", -5.85, -0.75], ["S2", -6.05, 0.8], ["S2", -3.7, 0.8], ["S2", -5.12, -3.0], ["S2", -4.82, -5.25]]
   },
   "paving": [[-5.4, 1.0, -3.4, 4.6], [3.4, 5.5, 5.3, 7.4]],
+  "walk": {"x": [4.0, 5.2], "start": 5.3, "landing": [-0.2, -1.2], "level": -0.55, "risers": 10, "tread": 0.3, "rail": 0.9},
   "bank": {"strip": 1.0, "rise": 1.0, "steepest": 1.2, "edge": 0.1},
   "storage": {
     "walls": [0.7, 0.1, 8.182, 5.468],
@@ -109,7 +110,7 @@
     "doors": [[1.155, 3.115], [3.615, 5.575]],
     "beam": {"at": 2.735, "size": "HEB 180"},
     "lamps": [[2.4, 1.6], [4.6, 1.6], [2.4, 3.9], [4.8, 3.9], [6.75, 3.75]],
-    "room": {"walls": [5.83, 2.81], "wall": 0.15, "door": [0.5, 1.45], "sill": 0.1, "tank": [6.09, 1.7, 7.84, 2.55], "high": 1.22, "inlet": 0.97, "yard": 1.45, "lining": 0.062},
+    "room": {"walls": [5.83, 2.81], "wall": 0.15, "door": [0.5, 1.45], "hinge": "from", "sill": 0.1, "tank": [6.09, 1.7, 7.84, 2.55], "high": 1.22, "inlet": 0.97, "yard": 1.95, "lining": 0.062},
     "furniture": [
       {"kind": "hull", "name": "kayak", "box": [1.15, 4.59, 6.15, 5.17], "z": [1.38, 1.66], "color": "ceramic", "power": 2.0},
       {"kind": "hull", "name": "board", "box": [2.45, 4.39, 5.65, 5.17], "z": [0.98, 1.09], "color": "teal", "power": 3.2},

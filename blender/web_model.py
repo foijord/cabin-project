@@ -3,7 +3,8 @@
 blender -b SITE.blend --python-exit-code 3 --python blender/web_model.py -- --job cabin,site --out DIR
 
 SITE.blend comes from build_scene.py --variant new --save. Each job writes raw files into DIR; web_pack.py makes the
-files the page loads from them. Jobs: the names in GROUPS, and ground, above, trees and horizon.
+files the page loads from them. Jobs: the names in GROUPS, and ground, above, trees and horizon. `stand` only writes
+down again where the trees and bushes stand, and keeps the pictures of them that are in DIR.
 """
 import argparse
 import json
@@ -48,6 +49,7 @@ SPECIAL = {*TREES, *GROUND, WATER, FAR}
 tagged = {o for objects in parts.values() for o in objects}
 others = [o for o in scene.objects if o.type == "MESH" and o not in SPECIAL and o not in tagged]
 NEXT_DOOR = [o for o in others if o.name.startswith("next door")]
+WALK = [o for o in others if o.name.startswith("walk")]  # the path and the steps on the east side, painted as finely as the deck
 points = {k: np.array(v) for k, v in json.loads((HERE / "site.json").read_text())["points"].items()} | new_site.corners()
 across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
 out_to_sea = np.array([-across[1], across[0]])
@@ -56,7 +58,7 @@ edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points
 DECK, FLOOR, STORE = new_cabin.levels(new_site.TODAY_FLOOR, points["T1"][2], new_cabin.PLAN["deck"]["lift"])
 # what each group is made of, and which version of the new cabin stands there while its light is worked out
 GROUPS = {
-    "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"], "whole"), "site": ([o for o in others if o not in NEXT_DOOR], "whole"), "neighbour": (NEXT_DOOR, "whole"),
+    "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"] + WALK, "whole"), "site": ([o for o in others if o not in NEXT_DOOR + WALK], "whole"), "neighbour": (NEXT_DOOR, "whole"),
     "hems": (parts["hems"], "hems"), "rooms": (parts["rooms"], "rooms"),
 }
 SEE_THROUGH, DARK_GLASS = ("clear glass", "rail glass"), ("glass",)
@@ -420,6 +422,33 @@ def bake_group(name):
         print(f"PIECE {piece.name} {len(piece.data.polygons)} faces, {time.time() - started:.0f} s")
 
 
+def by_an_edge(x, t):
+    """Where the ground meets the walls, the paving, the path and the steps, and the crushed stone beside them. Fewer points there would let it through."""
+    (x0, t0, x1, _), (east, back), (_, foot, b, start) = new_site.STORAGE, new_site.YARD, new_site.WALK_BOX
+    paved = [*new_cabin.PLAN["paving"], (x0 + 0.2, t0 - 1.35, east, t0), (x1, t0 - 1.35, east, back), (new_site.CABIN[2], foot, b, start)]
+    close = np.minimum.reduce([new_site.away(x, t, box) for box in paved]) < 0.35
+    for a0, b0, a1, b1 in (new_site.CABIN, new_site.STORAGE):  # under these only a strip along the walls
+        close |= (new_site.away(x, t, (a0, b0, a1, b1)) < 0.35) & (np.maximum.reduce([a0 - x, x - a1, b0 - t, t - b1]) > -0.35)
+    return close
+
+
+def pokes_through(mesh):
+    """How far the ground with fewer points comes up through the crushed stone, the path with its steps, and the paving, at the most. Less than 0 is under them."""
+    tree = BVHTree.FromPolygons([tuple(v.co) for v in mesh.vertices], [tuple(p.vertices) for p in mesh.polygons])
+    (x0, t0, x1, _), (east, back), (a, foot, b, start) = new_site.STORAGE, new_site.YARD, new_site.WALK_BOX
+    paving = lambda x, t: new_site.STORE - 0.05
+    places = {"stone by the wall": ((new_site.CABIN[2], new_site.CABIN[1], a, start), lambda x, t: float(new_site.grade(x, t)) + 0.02), "stone by the steps": ((x1, foot, a, new_site.CABIN[1]), lambda x, t: float(new_site.grade(x, t)) + 0.02),
+              "path": ((a + 0.10, foot, b - 0.10, start), lambda x, t: float(new_site.surface(x, t))), "yard": ((x1, t0 - 1.20, east - 0.10, back), paving), "paving": ((x0 + 0.35, t0 - 1.20, x1, t0), paving)}
+    out = {}
+    for name, ((u0, v0, u1, v1), top) in places.items():
+        for x in np.arange(u0 + 0.05, u1, 0.1):
+            for t in np.arange(v0 + 0.05, v1, 0.1):
+                px, py = new_site.world(x, t)
+                hit = tree.ray_cast(Vector((float(px), float(py), 40)), Vector((0, 0, -1)))[0]
+                out[name] = max(out.get(name, -9.0), hit.z - FLOOR - top(x, t) if hit else -9.0)
+    return out
+
+
 def ground():
     """The shape of the ground with fewer points: about as many as a phone can draw."""
     for obj, share, name in ((GROUND[0], 0.14, "near"), (GROUND[1], 0.035, "wide")):
@@ -427,6 +456,12 @@ def ground():
             obj.modifiers.remove(modifier)
         fewer = obj.modifiers.new("fewer", "DECIMATE")
         fewer.ratio = share
+        if name == "near":
+            at = np.empty(len(obj.data.vertices) * 3, "f4")
+            obj.data.vertices.foreach_get("co", at)
+            free = obj.vertex_groups.new(name="may go")
+            free.add(np.flatnonzero(~by_an_edge(*new_site.own(*at.reshape(-1, 3)[:, :2].T))).tolist(), 1.0, "REPLACE")
+            fewer.vertex_group, fewer.vertex_group_factor = free.name, 1000
         less = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = less.to_mesh()
         mesh.calc_loop_triangles()
@@ -435,6 +470,10 @@ def ground():
         mesh.loop_triangles.foreach_get("vertices", index)
         np.savez(OUT / f"ground-{name}.npz", rows=place.reshape(-1, 3), index=index.astype("u4"))
         print(f"PIECE ground-{name} {len(mesh.vertices)} points, {len(mesh.loop_triangles)} triangles, {time.time() - started:.0f} s")
+        if name == "near":
+            high = pokes_through(mesh)
+            print("GROUND over what lies on it:", ", ".join(f"{name} {v:.2f} m" for name, v in high.items()))
+            assert max(high.values()) < 0, "the ground comes up through the path or the paving"
         less.to_mesh_clear()
 
 
@@ -467,9 +506,8 @@ KINDS = (("pine", 0), ("pine", 1), ("pine", 2), ("coast pine", 0), ("coast pine"
 TILE, TURNS = (448, 512), 8
 
 
-def trees():
-    """Every kind of tree from eight sides, and where the trees stand. Several processes can share this: each takes a picture nobody has begun."""
-    use_gpu(48)
+def standing():
+    """Where the trees stand, as rows of x, y, z, size and which of KINDS, and the shapes of every kind."""
     stand, own = [], {}
     for obj in TREES:
         kind, number = obj.name.split(".")[0], obj.data.name
@@ -477,7 +515,23 @@ def trees():
         x, y, z = obj.matrix_world.translation
         if math.hypot(x, y) < 165:
             stand.append((kind, number, x, y, z, obj.matrix_world.to_scale().x))
-    sorted_ = {kind: [own[kind][k] for k in sorted(own[kind])] for kind in own}
+    first = {kind: next(i for i, k in enumerate(KINDS) if k[0] == kind) for kind, _ in KINDS}
+    count = {kind: sum(k[0] == kind for k in KINDS) for kind, _ in KINDS}
+    names = {kind: sorted(own[kind]) for kind in own}
+    rows = [(x, y, z, s, first[kind] + names[kind].index(number) % count[kind]) for kind, number, x, y, z, s in stand]
+    return np.array(rows, "f4"), {kind: [own[kind][k] for k in names[kind]] for kind in own}
+
+
+def stand_again():
+    old, (rows, _) = dict(np.load(OUT / "trees.npz")), standing()  # all of it read before it is written over
+    np.savez(OUT / "trees.npz", sheet=old["sheet"], sizes=old["sizes"], stand=rows)
+    print(f"PIECE trees {len(rows)} trees, {len(old['stand'])} before, {time.time() - started:.0f} s")
+
+
+def trees():
+    """Every kind of tree from eight sides, and where the trees stand. Several processes can share this: each takes a picture nobody has begun."""
+    use_gpu(48)
+    stand, sorted_ = standing()
     for obj in scene.objects:
         if obj.type == "MESH":
             obj.hide_render = True
@@ -523,12 +577,8 @@ def trees():
         time.sleep(1)  # another process has the last ones
     time.sleep(1)
     sheet = np.concatenate([np.concatenate([np.load(tile(column, row)) for row in range(TURNS)]) for column in range(len(KINDS))], axis=1)
-    first = {kind: next(i for i, k in enumerate(KINDS) if k[0] == kind) for kind, _ in KINDS}
-    count = {kind: sum(k[0] == kind for k in KINDS) for kind, _ in KINDS}
-    names = {kind: sorted(own[kind]) for kind in own}
-    rows = [(x, y, z, s, first[kind] + names[kind].index(number) % count[kind]) for kind, number, x, y, z, s in stand]
-    np.savez(OUT / "trees.npz", sheet=sheet, sizes=np.array(sizes, "f4"), stand=np.array(rows, "f4"))
-    print(f"PIECE trees {len(rows)} trees, {time.time() - started:.0f} s")
+    np.savez(OUT / "trees.npz", sheet=sheet, sizes=np.array(sizes, "f4"), stand=stand)
+    print(f"PIECE trees {len(stand)} trees, {time.time() - started:.0f} s")
 
 
 def horizon():
@@ -548,5 +598,5 @@ def horizon():
 
 
 for job in args.job.split(","):
-    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "horizon": horizon}.get(job, lambda: bake_group(job))()
+    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "horizon": horizon}.get(job, lambda: bake_group(job))()
 print(f"DONE {args.job} {time.time() - started:.0f} s")

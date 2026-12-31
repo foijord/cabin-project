@@ -14,10 +14,12 @@ It takes about ten seconds. The sheets are in Norwegian, because the builders an
 
 The drawings are made when they are asked for, not for every change to the 3D model. `--check` is enough for those: it draws nothing.
 
-1. Change the plan in `blender/new_cabin.json`: rooms, walls, windows, roof pitch, deck, storage, posts, the slope behind the cabin, the tank room and the pipes. The note at the top of that file explains the axes.
+1. Change the plan in `blender/new_cabin.json`: rooms, walls, windows, roof pitch, deck, storage, posts, the path and the steps on the east side, the slope behind the cabin, the tank room and the pipes. The note at the top of that file explains the axes.
 2. Run `uv run drawings/make.py --check`. It says which rules the plan breaks and what is different from the last issue.
 3. Run `uv run drawings/make.py` and look at the draft in `~/cabin-renders/drawings/draft/`.
 4. When it is right, give it a number: `uv run drawings/make.py --issue "What changed, in Norwegian"`. It becomes P1, P2 and so on, in its own folder, and is never written over. The front page lists what changed since the issue before.
+
+Something new in the plan can be in the 3D model before it is on any sheet. It is then listed in `NOT_DRAWN` in `make.py`, and nothing can be issued until it is drawn and taken off that list.
 
 An issue is refused if a rule is broken, if texts lie on top of each other, if something is drawn outside the page, or if a CAD file is not true to size. With `--pictures` it is also refused if the 3D model does not have the sizes of the plan. `--anyway` issues a plan with broken rules, and lists them in red on the front page.
 

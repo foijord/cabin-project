@@ -18,11 +18,17 @@ OUT, LONG, WALL, HALF = nc.OUT, nc.LONG, nc.WALL, nc.HALF
 faults, count = [], 0
 
 
-def solid(wanted):
-    """Everything of one kind as one thing to measure against. Asking the whole scene takes minutes, because of the trees."""
+def reaches(obj, box):
+    """Whether an object comes into a box on the plan, given as x0, t0, x1, t1."""
+    x, t = ns.own(*np.array([obj.matrix_world @ Vector(c) for c in obj.bound_box]).T[:2])
+    return x.min() < box[2] and x.max() > box[0] and t.min() < box[3] and t.max() > box[1]
+
+
+def solid(wanted, box=None):
+    """Everything of one kind, or what of it comes into a box, as one thing to measure against. Asking the whole scene takes minutes, because of the trees."""
     graph, verts, faces = bpy.context.evaluated_depsgraph_get(), [], []
     for obj in bpy.context.scene.objects:
-        if obj.type != "MESH" or not wanted(obj.name.split(".")[0], obj.get("parts", "").split()):
+        if obj.type != "MESH" or not wanted(obj.name.split(".")[0], obj.get("parts", "").split()) or (box and not reaches(obj, box)):
             continue
         shape = obj.evaluated_get(graph)
         mesh, first = shape.to_mesh(), len(verts)
@@ -52,7 +58,7 @@ def compare(name, model, plan, near=0.02):
 
 
 house, deck, store = (solid(lambda name, parts, part=part: part in parts) for part in ("whole", "decks", "shut"))
-ground = solid(lambda name, parts: name == "near ground")
+ground = solid(lambda name, parts: name in ("near ground", "walk bed"))
 
 for x in (-2.5, -0.5, 0.5, 2.5):
     for t in (1.0, LONG - 1.0):
@@ -81,6 +87,22 @@ if ns.STORAGE and nc.STORAGE.get("room"):  # the room for the sewage tank
     for name, (size, run) in ns.pipes().items():  # the pipes are drawn 1.8 times as thick as they are, round the same middle
         (x, t, z), (u, v, w) = run[-2], run[-1]
         compare(f"{name} pipe", height((x + u) / 2, (t + v) / 2, 0.5, pipe) - size * 0.9, (z + w) / 2 + size / 2, 0.04)
+
+# down the east side, from the front door to the yard
+(a, foot, b, start), mid = ns.WALK_BOX, sum(ns.WALK["x"]) / 2
+paved = solid(lambda name, parts: name in ("walk", "walk step", "paving"))
+for t in (start - 1.0, ns.WALK["landing"][1] + 0.5):
+    compare(f"path on the east side at {t:.2f}", height(mid, t, 1.5, paved), float(ns.surface(mid, t)), 0.01)
+for number, (edge, top) in enumerate(ns.STEPS, 1):
+    compare(f"foot of step {number} on the east side", height(mid, edge - 0.15, 1.5, paved), top - ns.STEP, 0.01)
+trip = [height(mid, t, 1.5, paved) for t in np.arange(start + 0.5, foot - 1.2, -0.05)]
+compare("highest step down the east side", max(abs(p - q) for p, q in zip(trip, trip[1:])), ns.STEP, 0.02)
+kinds = ("pine", "birch", "coast pine", "near ground", "terrain", "water", "far land")
+things = solid(lambda name, parts: name not in kinds and not {"open", "low", "rooms", "hems", "slice", "body", "pipes"} & set(parts), (a, foot - 1.3, b, start))
+narrow = min((min(reach(a + 0.14, t, float(ns.surface(mid, t)) + up, (1, 0, 0), things) for up in (0.3, 0.8, 1.4, 1.9)), t) for t in np.arange(start, foot - 1.2, -0.05))
+count += 1
+if narrow[0] < b - a - 0.20:
+    faults.append(f"something stands in the way on the east side at {narrow[1]:.2f}: only {narrow[0] + 0.14:.2f} m free")
 
 # the outside of the walls, in the widest piece without a window, and that there is a hole where every window and door should be
 for side, end in (("west", LONG), ("east", LONG), ("back", HALF)):

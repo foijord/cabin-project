@@ -12,7 +12,7 @@ PLAN = json.loads(Path(os.environ.get("CABIN_PLAN") or Path(__file__).resolve().
 HALF, LONG, WALL, CEILING, LOFT, STORAGE = (PLAN[k] for k in ("half", "long", "wall", "ceiling", "loft", "storage"))
 OUT, SLOPE, EAVE = HALF + WALL, math.tan(math.radians(PLAN["pitch"])), PLAN["eave"]
 RIDGE = EAVE + OUT * SLOPE
-PLANS = {"plan": (-7.4, -15.6, 6.2, 5.6), "plan-hems": (-4.4, -14.6, 4.4, -2.4), "plan-storage": (-6.3, -1.3, 5.2, 5.75)}  # x0, y0, x1, y1 of the floor plans, in the axes of today's cabin
+PLANS = {"plan": (-7.4, -15.6, 6.2, 5.6), "plan-hems": (-4.4, -14.6, 4.4, -2.4), "plan-storage": (-6.3, -1.3, 6.2, 5.75)}  # x0, y0, x1, y1 of the floor plans, in the axes of today's cabin
 SECTION = (-0.201, -17.6, 0.3, 9.6, 9.0)  # the slice: x of the plane, then y0, z0, y1, z1 of the picture, z above the sea
 GLASS, DOORS, BAND, POSTS = (PLAN["front"][k] for k in ("half", "doors", "band", "posts"))  # half the width of the glass front, the top of its doors, the foot of the gable glass, its posts
 ROOF, OVER, RAIL = PLAN["roof"], PLAN["overhang"], PLAN["rail"]
@@ -240,7 +240,8 @@ class Cabin(Builder):
 
     def shell(self):
         whole = self.cut is None
-        self.box("foundation", -OUT + 0.06, -WALL + 0.06, OUT - 0.06, LONG + WALL - 0.06, -1.42, -0.18, "concrete")
+        for low, high in ((-1.42, -0.45), (-0.45, -0.18)):  # what shows above the ground is a piece of its own, or web_model.py may take it for hidden
+            self.box("foundation", -OUT + 0.06, -WALL + 0.06, OUT - 0.06, LONG + WALL - 0.06, low, high, "concrete")
         self.box("floor", -HALF - 0.1, -0.1, HALF + 0.1, LONG + 0.1, -0.18, 0.0, "oak")
         for side in ("west", "east"):
             self.long_wall(side)
@@ -554,14 +555,18 @@ class Storage(Builder):
         for v0, v1, z0, z1 in ((p, p + 0.05, sill, HEAD), (q - 0.05, q, sill, HEAD), (p + 0.05, q - 0.05, HEAD - 0.05, HEAD), (p + 0.05, q - 0.05, sill, sill + 0.03)):
             self.box("storage frame", x1 - 0.12, v0, x1 + 0.01, v1, z0, z1, "black", True)
         z0, z1, wide = sill + 0.03, HEAD - 0.05, q - p - 0.10
+        first = room["hinge"] == "from"
         if ajar:
-            self.box("storage door", x1 + 0.02, q - 0.10, x1 + 0.02 + wide, q - 0.05, z0, z1, "grey boards")
-            self.box("grille", x1 + 0.27, q - 0.11, x1 + 0.72, q - 0.10, 0.24, 0.36, "black")
-            self.box("grip", x1 + wide - 0.08, q - 0.15, x1 + wide - 0.05, q - 0.10, 0.90, 1.10, "metal")
+            v = p + 0.05 if first else q - 0.10
+            face, grip = (v + 0.05, v + 0.05) if first else (v - 0.01, v - 0.05)
+            self.box("storage door", x1 + 0.02, v, x1 + 0.02 + wide, v + 0.05, z0, z1, "grey boards")
+            self.box("grille", x1 + 0.27, face, x1 + 0.72, face + 0.01, 0.24, 0.36, "black")
+            self.box("grip", x1 + wide - 0.08, grip, x1 + wide - 0.05, grip + 0.05, 0.90, 1.10, "metal")
         else:
+            grip = q - 0.13 if first else p + 0.10
             self.box("storage door", x1 - 0.05, p + 0.05, x1, q - 0.05, z0, z1, "grey boards")
             self.box("grille", x1, p + 0.25, x1 + 0.01, q - 0.25, 0.24, 0.36, "black")
-            self.box("grip", x1, p + 0.10, x1 + 0.05, p + 0.13, 0.90, 1.10, "metal")
+            self.box("grip", x1, grip, x1 + 0.05, grip + 0.03, 0.90, 1.10, "metal")
         # the tank with its lid, straps and pipes
         k0, h0, k1, h1 = room["tank"]
         high, pump = room["high"], (k0 + 0.42, (h0 + h1) / 2)

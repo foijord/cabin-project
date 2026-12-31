@@ -51,11 +51,11 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 
 `--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. It is a sketch to discuss, not an approved design.
 
-- `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
+- `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
 - `new_cabin.py` builds the cabin from that file.
 - `new_site.py` places the cabin on the plot, and works out the ground, the deck and the pipes round it.
 - `ground.py` puts a survey of the plot in place of the national ground data. See [Better ground](../drawings/README.md#better-ground).
-- Views for the new cabin: `arrival` from the parking, `living` inside, `storage` and `storage-inside` for the room under the deck, `tank-room` and `tank-inside` for the room with the sewage tank, `pipes` for the pipes in the ground, `rooms` and `rooms-east` from above with the roof off, `section` for a slice through the middle, and `plan`, `plan-hems` and `plan-storage` straight down.
+- Views for the new cabin: `arrival` from the parking, `east-side` down the path to the steps by the tank room, `living` inside, `storage` and `storage-inside` for the room under the deck, `tank-room` and `tank-inside` for the room with the sewage tank, `pipes` for the pipes in the ground, `rooms` and `rooms-east` from above with the roof off, `section` for a slice through the middle, and `plan`, `plan-hems` and `plan-storage` straight down.
 
 `label_plan.py` puts names and sizes on the three floor plans, on the slice, and on the pipes:
 
@@ -77,7 +77,7 @@ The ground under the cabin and the deck is a guess in these pictures too, also i
 
 ## Walking around in it
 
-`web/cabin.html` shows the new cabin in the browser: you can walk through the rooms, look down into them with the roof off, or see the pipes through the ground. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
+`web/cabin.html` shows the new cabin in the browser: you can circle around any point from near or far, walk through the rooms, look down into them with the roof off, or see the pipes through the ground. It is made for a touchpad and for a phone: drag to turn, pinch or scroll to zoom, and double-tap a point to circle around it. `Walk` puts you on your feet, and zooming out takes you up again. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
 
 ```sh
 blender -b --python-exit-code 3 --python blender/build_scene.py -- \
@@ -88,7 +88,7 @@ done
 uv run --no-project --with pillow --with numpy python blender/web_pack.py /tmp/raw web/public/cabin
 ```
 
-`web_model.py` works out the light, one part at a time, on an NVIDIA card. With `--cpu` it uses the processor instead, which is much slower. `web_pack.py` packs the result for the page: about 30 MB for a computer and 13 MB for a phone.
+`web_model.py` works out the light, one part at a time, on an NVIDIA card. After a change outdoors, the jobs `yard site ground above-near stand` are enough: `stand` moves the trees and bushes and keeps the pictures of them. With `--cpu` it uses the processor instead, which is much slower. `web_pack.py` packs the result for the page: about 30 MB for a computer and 13 MB for a phone.
 
 The trees are built from twig and bark pictures in a separate project. Without them the scene is made with no trees.
 

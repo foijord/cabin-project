@@ -30,7 +30,7 @@ import trees  # noqa: E402
 
 args = argparse.ArgumentParser()
 args.add_argument("--variant", choices=["existing", "cleared", "new"], default="existing", help="as it is, without the main cabin, or with the sketch of the new one")
-args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, or terrace; for the new cabin also storage, storage-inside, tank-room, tank-inside, pipes, arrival, living, rooms, rooms-east, section, plan, plan-hems and plan-storage; several with commas, and VIEW in --out")
+args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, or terrace; for the new cabin also storage, storage-inside, tank-room, tank-inside, pipes, arrival, east-side, living, rooms, rooms-east, section, plan, plan-hems and plan-storage; several with commas, and VIEW in --out")
 args.add_argument("--when", help="Norwegian summer time, such as 2024-07-21T13:20")
 args.add_argument("--out", required=True)
 args.add_argument("--save", help="also write a .blend file")
@@ -252,6 +252,30 @@ def slab_stone():
     return m.bump(m.noise(7, 9, 0.7), 0.5, 0.02).mat
 
 
+def granite():
+    """Cut blocks of light grey granite."""
+    m = Mat("granite", rough=0.85)
+    grain = m.noise(170, 3, 0.6)
+    tone = m.ramp(m.tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"], (0.0, "#8d8b87"), (1.0, "#a5a39d"))
+    m.color(m.mix(1.0, m.mix(1.0, tone, m.ramp(m.noise(2.2, 7, 0.65), (0.3, "#d8d8d8"), (0.7, "#ffffff")), "MULTIPLY"), m.ramp(grain, (0.38, "#b4b4b4"), (0.55, "#ffffff")), "MULTIPLY"))
+    return m.bump(grain, 0.2, 0.004).mat
+
+
+def gravel():
+    """Crushed stone, two or three centimetres across."""
+    m = Mat("gravel", rough=0.95)
+    place = m.tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    edge, cell = (m.node("ShaderNodeTexVoronoi", Scale=44) for _ in range(2))
+    edge.feature = "DISTANCE_TO_EDGE"
+    for tex in (edge, cell):
+        m.link(place, tex.inputs["Vector"])
+    split = m.tree.nodes.new("ShaderNodeSeparateColor")
+    m.link(cell.outputs["Color"], split.inputs[0])
+    height = m.fade(edge.outputs["Distance"], 0.0, 0.22)
+    m.color(m.mix(1.0, m.ramp(split.outputs[0], (0.0, "#807e79"), (0.5, "#9c9992"), (1.0, "#b9b5ab")), m.ramp(height, (0.0, "#707070"), (1.0, "#ffffff")), "MULTIPLY"))
+    return m.bump(height, 0.6, 0.012).mat
+
+
 def concrete():
     """Cast concrete: a little uneven in colour, with small pores."""
     m = Mat("concrete", rough=0.9)
@@ -288,7 +312,7 @@ def ground():
     heath = m.ramp(m.noise(1.7, 9, 0.72), (0.28, "#4d4c2b"), (0.45, "#6f7336"), (0.6, "#8c8746"), (0.75, "#a58d62"))
     heath = m.mix(m.math("MULTIPLY", m.attribute("wooded"), 0.85), heath, m.ramp(m.noise(1.4, 9, 0.72), (0.28, "#35331f"), (0.45, "#4f4d2b"), (0.6, "#66633a"), (0.75, "#7d6e4a")))
     lawn = m.ramp(m.noise(0.9, 8, 0.7), (0.3, "#71853a"), (0.7, "#9fb056"))
-    road = m.ramp(m.noise(9, 8, 0.8), (0.3, "#6a6c70"), (0.7, "#94969a"))
+    road = m.mix(1.0, m.ramp(m.noise(9, 8, 0.8), (0.3, "#7a7b7e"), (0.7, "#a9aaac")), m.ramp(m.noise(48, 5, 0.75), (0.36, "#8a8a8a"), (0.52, "#e2e2e2"), (0.68, "#ffffff")), "MULTIPLY")
     sand = m.ramp(m.noise(0.35, 6, 0.6), (0.36, "#3b3822"), (0.52, "#5b5438"), (0.68, "#80755b"))
     sand = m.mix(m.math("MULTIPLY", m.fade(m.noise(0.21, 6, 0.62), 0.50, 0.60), m.fade(m.noise(1.6, 6, 0.7), 0.38, 0.58)), sand, (0.075, 0.125, 0.016, 1))
     weed = m.math("MULTIPLY", m.fade(m.noise(1.3, 7, 0.68), 0.50, 0.56), m.fade(m.noise(0.16, 4, 0.6), 0.40, 0.52))
@@ -302,7 +326,7 @@ def ground():
     look = m.mix(border("lawn"), look, lawn)
     look = m.mix(border("road"), look, road)
     m.color(m.mix(border("seabed"), look, sand))
-    return m.bump(m.math("MULTIPLY", relief, m.math("SUBTRACT", 1.0, m.attribute("seabed"))), 0.7, 0.09).mat
+    return m.bump(m.math("MULTIPLY", relief, m.math("SUBTRACT", 1.0, m.math("MAXIMUM", m.attribute("seabed"), m.math("MULTIPLY", m.attribute("road"), 0.93)))), 0.7, 0.09).mat
 
 
 def water():
@@ -344,6 +368,8 @@ M = {
     "metal": Mat("metal", "#a9acae", 0.35).mat,
     "lid": Mat("lid", "#7f858c", 0.6).mat,
     "concrete": concrete(),
+    "granite": granite(),
+    "gravel": gravel(),
     "curtain": Mat("curtain", "#c3cdd0", 0.9).mat,
     "glass": glass(),
     "rail": rail_glass(),
@@ -616,7 +642,7 @@ def storage(ajar, cut=None):
 def yard_paving():
     """The paving in front of the storage and by the door of the tank room, as x0, t0, x1, t1 like the rooms."""
     x0, t0, x1, _ = new_site.STORAGE
-    return (x0 + 0.2, t0 - 1.35, x1, t0), (x1, t0 - 1.35, new_site.YARD[0] - 0.15, new_site.YARD[1] - 0.05)
+    return (x0 + 0.2, t0 - 1.35, x1, t0), (x1, t0 - 1.35, new_site.YARD[0] - 0.03, new_site.YARD[1] + 0.05)
 
 
 def storage_yard():
@@ -628,21 +654,49 @@ def storage_yard():
     add_mesh("skirt", [(*a, 1.2), (*b, 1.2), (*b, DECK - 0.2), (*a, DECK - 0.2)], [(0, 1, 2, 3)], "slats", [(0, 1.2), (length, 1.2), (length, DECK - 0.2), (0, DECK - 0.2)])
 
 
+# crushed stone beside the path and the steps, between them and the wall, as x0, t0, x1, t1
+WALK_BEDS = (new_site.CABIN[2], new_site.CABIN[1], new_site.WALK_BOX[0], new_site.WALK_BOX[3]), (new_site.STORAGE[2], new_site.WALK_BOX[1], new_site.WALK_BOX[0], new_site.CABIN[1])
+
+
+def garden_walk():
+    """The path along the east side, the steps from it down to the yard, and their handrail. What a step is made of reaches in under the one above."""
+    (x0, _, x1, start), steps, plan = new_site.WALK_BOX, new_site.STEPS, new_cabin.PLAN["walk"]
+    line = [(start + 0.05, new_site.PAVING), (plan["landing"][0], plan["level"]), (steps[0][0] + 0.30, plan["level"])]
+    corners = [on_site(x, t, FLOOR + z - down) for t, z in line for x, down in ((x0, 0), (x1, 0), (x1, 0.16), (x0, 0.16))]
+    add_mesh("walk", corners, [(0, 1, 2, 3), (11, 10, 9, 8)] + [(4 * i + a, 4 * i + 4 + a, 4 * i + 4 + b, 4 * i + b) for i in range(2) for a, b in ((0, 1), (1, 2), (2, 3), (3, 0))], "flags")
+    uneven = np.random.default_rng(11)
+    for u0, v0, u1, v1 in WALK_BEDS:  # a surface of its own: the ground is too coarse so close by
+        x, t = np.meshgrid(np.linspace(u0, u1, 13), np.linspace(v0, v1, round((v1 - v0) / 0.06) + 1))
+        z = FLOOR + new_site.grade(np.minimum(x, x0 - 0.01), np.minimum(t, start - 0.01)) + 0.02 + uneven.normal(0, 0.003, x.shape)  # right up to the path, without a groove beside it
+        n, k = x.shape
+        add_mesh("walk bed", [on_site(*p) for p in zip(x.ravel(), t.ravel(), z.ravel())], [(i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1) for i in range(n - 1) for j in range(k - 1)], "gravel", smooth=True)  # facing up
+    for t, z in steps:
+        top = [on_site(x, v, FLOOR + z) + uneven.normal(0, 0.003, 3) for x, v in ((x0, t), (x1, t), (x1, t + 0.35), (x0, t + 0.35))]
+        block = add_mesh("walk step", [p - (0, 0, new_site.STEP + 0.03) for p in top] + top, [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], "granite", smooth=True)
+        edge = block.modifiers.new("worn", "BEVEL")
+        edge.width, edge.segments, edge.harden_normals = 0.010, 2, True
+    x, (first, high), (last, low), up = x0 + 0.06, steps[0], steps[-1], plan["rail"]
+    tube("walk rail", [on_site(x, t, FLOOR + z + up) for t, z in ((first + 0.28, high - 0.10), (first + 0.24, high), (first, high), (last, low), (last - 0.20, low - 0.07), (last - 0.24, low - 0.17))], 0.021, "black")
+    for t, z in (steps[0], steps[len(steps) // 2], steps[-1]):
+        tube("walk rail", [on_site(x, t + 0.06, FLOOR + z - 0.02), on_site(x, t + 0.06, FLOOR + z + up + 0.06 * new_site.STEP / plan["tread"])], 0.019, "black")
+
+
 def yard_stones():
-    """The stones in the slope behind the yard of the tank room, and the bushes along its top that keep people from the edge. Returns the bushes."""
-    (east, foot), wall, bushes = new_site.YARD, new_site.STORAGE[2], []
-    level = lambda x, t: float(new_site.grade(x, t)) - new_site.LAWN
-    for row, up in enumerate(np.arange(0.10, 2.2, 0.25)):
-        for x in np.arange(wall + 0.16 + 0.2 * (row % 2), east + 0.5, 0.40):
-            x, t = x + rng.uniform(-0.05, 0.05), foot + up + rng.uniform(-0.03, 0.03)
-            if level(x, t) > t - foot - 0.05:
-                spot = on_site(x, t, FLOOR + new_site.LAWN + level(x, t) - 0.03)
-                boulder(*spot, rng.uniform(0.21, 0.29), (1.1, 1.0, 0.8), cuts=9, depth=(0.64, 0.92), mat="shore stone")
-    for k, x in enumerate(np.arange(wall + 0.75, east + 1.2, 0.62)):
-        t = next(t for t in np.arange(foot, 0, 0.05) if level(x, t) < t - foot - 0.25)
-        spot = on_site(x, t + 0.15, FLOOR + new_site.LAWN + level(x, t + 0.15))
-        bushes.append(("bush", *(float(v) for v in spot), 0.42, 9100 + k))
-    return bushes
+    """The stones that hold the ground beside the steps and round the yard of the tank room, and a few bushes towards the rock. Returns the bushes."""
+    (x0, foot, x1, _), wall, laid = new_site.WALK_BOX, new_site.STORAGE[2], []
+    level = new_site.grade
+    for low, high, tries in ((0.24, 0.30, 5000), (0.15, 0.21, 9000), (0.09, 0.13, 12000)):  # the big ones first, then what fits between them
+        size = rng.uniform(low, high, tries)
+        x, t = np.where(rng.uniform(size=tries) < 0.6, rng.uniform(wall, x0, tries), rng.uniform(x1, x1 + 1.0, tries)), rng.uniform(foot - 1.7, 0.9, tries)
+        steep = np.hypot(level(x + 0.12, t) - level(x - 0.12, t), level(x, t + 0.12) - level(x, t - 0.12)) / 0.24
+        beside = np.where(x < x0, (x - wall > 0.9 * size) & (x0 - x > size) & (t - foot > size) & (t < -1.4), x - x1 > size * np.where(t < foot, 0.8, 1.0))
+        high = level(x, t) + 0.10 * size
+        for i in np.flatnonzero(beside & (steep > 0.65)):
+            spot = on_site(x[i], t[i], FLOOR + high[i])
+            if all(np.linalg.norm(spot - other) > (0.80 if x[i] < x0 else 0.88) * (size[i] + r) for other, r in laid):
+                laid.append((spot, size[i]))
+                boulder(*spot, size[i], (1.05, 1.0, rng.uniform(0.75, 0.9)), cuts=9, depth=(0.64, 0.92), mat="shore stone", lying=True)
+    return [("bush", *(float(v) for v in on_site(x, t, FLOOR + float(level(x, t)))), scale, 9100 + k) for k, (x, t, scale) in enumerate(((x1 + 0.95, 0.35, 0.34), (x1 + 1.05, -0.55, 0.40), (x1 + 0.90, -1.35, 0.32), (wall + 0.32, -1.65, 0.24)))]
 
 
 def pipework():
@@ -849,7 +903,7 @@ def new_deck():
     for x in (-half + 0.03, half - 0.03):
         f.beam("stair side", (x, 0, DECK - 0.30), (x, 0.28 * (risers - 1), DECK - 0.30 - rise * (risers - 1)), 0.05, 0.24, "weathered")
     for i in range(1, risers):
-        f.box("stair", (-half, 0.28 * (i - 1), DECK - rise * i - 0.05), (half, 0.28 * i, DECK - rise * i), "terrace")
+        f.box("stair", (-half + 0.056, 0.28 * (i - 1), DECK - rise * i - 0.05), (half - 0.056, 0.28 * i, DECK - rise * i), "terrace")
     for x0, y0, x1, y1 in PAVING:
         CABIN.box("paving", (x0, y0, FLOOR - 0.6), (x1, y1, FLOOR + new_site.PAVING), "flags")
 
@@ -985,7 +1039,8 @@ def shore():
             Frame(a, (b[0] - a[0], b[1] - a[1])).box("picket", (s, 0.015, g + 0.05), (s + 0.08, 0.035, g + 0.95), "fence boards")
 
 
-def boulder(x, y, z, size, squash=None, turn=None, cuts=16, depth=(0.42, 0.80), mat="stone", fine=False):
+def boulder(x, y, z, size, squash=None, turn=None, cuts=16, depth=(0.42, 0.80), mat="stone", fine=False, lying=False):
+    """A stone. Its faces meet in two points, on top and below, or with `lying` at the sides, where they are not seen."""
     n, m = (44, 28) if fine else (22, 14)
     u, v = np.meshgrid(np.linspace(0, 2 * math.pi, n, endpoint=False), np.linspace(0, math.pi, m))
     shape = np.stack([np.cos(u) * np.sin(v), np.sin(u) * np.sin(v), np.cos(v)], -1).reshape(-1, 3)
@@ -993,7 +1048,7 @@ def boulder(x, y, z, size, squash=None, turn=None, cuts=16, depth=(0.42, 0.80), 
         way = unit(rng.normal(size=3))
         over = np.maximum(shape @ way - rng.uniform(*depth), 0)
         shape = shape - np.outer(over, way)
-    shape = np.sign(shape) * np.abs(shape) ** 0.8 if fine else shape  # the big ones are more like blocks
+    shape = np.sign(shape) * np.abs(shape) ** 0.8 if fine else shape[:, [1, 2, 0]] if lying else shape  # the big ones are more like blocks
     squash = squash or (rng.uniform(0.8, 1.3), rng.uniform(0.8, 1.3), rng.uniform(0.55, 0.85))
     shape = shape * squash * size
     turn = rng.uniform(0, 6.28) if turn is None else turn
@@ -1101,7 +1156,7 @@ def in_the_way(x, y, room=0.5):
     middle, _, out, risers, *_ = new_site.stair()
     x, t = (float(v) for v in new_site.own(x, y))
     foot = (middle + out * 0.28 * (risers - 1), middle)
-    boxes = [new_site.CABIN, new_site.STORAGE, *new_cabin.PLAN["paving"], *yard_paving()]
+    boxes = [new_site.CABIN, new_site.STORAGE, new_site.WALK_BOX, *new_cabin.PLAN["paving"], *yard_paving()]
     a, b = (np.array(p, float) for p in foot)
     near_stair = float(np.hypot(*((x, t) - a - np.clip(((x, t) - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0, 1) * (b - a))))
     return abs(float(changed_ground(*new_site.world(x, t)))) > 0.10 or float(new_site.beside(x, t, new_site.DECK_RING)) < room or min(float(new_site.away(x, t, b)) for b in boxes) < room or near_stair < room + 0.3
@@ -1186,10 +1241,15 @@ def build_terrain():
         z = flat + (z - flat) * (1 - made) + change
         grown = made * np.clip((1.3 - steep) / 0.3, 0, 1)  # grass, but not on what is steeper than 1:1
         fields = {n: np.maximum(a, grown) if n in ("lawn", "green") else a * (1 - made) for n, a in fields.items()}  # nothing else grows or lies there
+        x, t = new_site.own(nx, ny)
+        _, foot, x1, _ = new_site.WALK_BOX
+        z = np.where(np.minimum.reduce([new_site.away(x, t, bed) for bed in WALK_BEDS]) == 0, z - 0.15, z)  # crushed stone lies on top there
+        planted = made * ((x > x1) & (x < x1 + 0.45) & (t > foot - 1.5) & (t < 0.9))  # heather and long grass between the stones by the steps, not lawn
+        fields["lawn"], fields["green"] = fields["lawn"] * (1 - planted), np.maximum(fields["green"], planted)
         cabin = [(new_cabin_ring(0.0), FLOOR - 0.4)]
         across, along = ((nx - f.o[0]) * way[0] + (ny - f.o[1]) * way[1] for way in (f.x, f.y))
         off = np.hypot(np.maximum(np.abs(across) - NEW_WIDE, 0), np.maximum(np.maximum(along - wall, wall - NEW_LONG - along), 0))
-        walk = np.where(along < wall - 1.3, off - 0.8, 9.0)
+        walk = np.where(along < wall - np.where(across > 0, 0.05, 1.3), off - 0.8, 9.0)
         for (ax, ay), (bx, by) in zip(PATH, PATH[1:]):
             t = np.clip(((across - ax) * (bx - ax) + (along - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
             walk = np.minimum(walk, np.hypot(across - ax - t * (bx - ax), along - ay - t * (by - ay)) - 0.6)
@@ -1202,6 +1262,7 @@ def build_terrain():
         rest += [([f(x, y, 0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], FLOOR - 0.33) for x0, y0, x1, y1 in PAVING]
         x0, t0, x1, t1 = new_cabin.STORAGE["walls"]
         rest += [([EDGE(x, y, 0) for x, y in ((x0 + 0.02, -t1 + 0.02), (x1 - 0.02, -t1 + 0.02), (x1 - 0.02, -t0), (x0 + 0.02, -t0))], STORE - 0.3)]
+        rest += [([on_site(x, t) for x, t in ((x0, t0), (x1, t0), (x1, t1), (x0, t1))], FLOOR + 1) for x0, t0, x1, t1 in (new_site.WALK_BOX, *WALK_BEDS)]  # only so that no grass grows there
         rest += [([on_site(x, t) for x, t in ((x0 - into, t0 + 0.04), (x1 - 0.04, t0 + 0.04), (x1 - 0.04, t1 + deep), (x0 - into, t1 + deep))], STORE - 0.14) for (x0, t0, x1, t1), into, deep in zip(yard_paving(), (0.0, 0.10), (0.10, 0.0))]
     a, b = P["BBE"][:2], P["BBN"][:2]  # level ground along the boathouse, as in the photos
     t = np.clip(((nx - a[0]) * (b - a)[0] + (ny - a[1]) * (b - a)[1]) / ((b - a) @ (b - a)), 0, 1)
@@ -1277,6 +1338,7 @@ PARTS = {}  # what only some views show: the new cabin whole or cut off at a hei
 if NEW:
     PARTS = {"whole": new_house(), "rooms": new_house(1.5), "hems": new_house(new_cabin.LOFT["floor"] + 0.85), "shut": storage(False), "open": storage(True), "low": storage(True, 1.5)}
     storage_yard()
+    garden_walk()
 annex()
 boathouse()
 decks = added(outdoors)
@@ -1443,9 +1505,10 @@ def look(view):
     lawn = {"terrace": ((1.2, 20.5, 3.6), (-5.2, 5.0, 4.1), 25)}
     sea = CABIN.local(P["FNE"])[1] - new_cabin.WALL
     indoors = {"arrival": ((9.0, sea - 18.0, FLOOR + 3.2), (0.4, sea - 8.6, FLOOR + 1.2), 27, 0.40), "living": ((2.55, sea - 0.45, FLOOR + 1.6), (-1.3, sea - 5.6, FLOOR + 1.75), 17, 3.2),
-               "pipes": ((18.0, sea + 3.5, FLOOR + 27.0), (-2.6, sea - 1.6, FLOOR), 30, 0.60), "rooms": ((3.4, sea - 20.5, FLOOR + 21.0), (-0.45, sea - 5.1, FLOOR), 40, 0.60), "rooms-east": ((12.0, sea - 8.4, FLOOR + 18.5), (0.1, sea - 5.0, FLOOR), 38, 0.60)}
+               "pipes": ((18.0, sea + 3.5, FLOOR + 27.0), (-2.6, sea - 1.6, FLOOR), 30, 0.60), "rooms": ((3.4, sea - 20.5, FLOOR + 21.0), (-0.45, sea - 5.1, FLOOR), 40, 0.60), "rooms-east": ((12.0, sea - 8.4, FLOOR + 18.5), (0.1, sea - 5.0, FLOOR), 38, 0.60),
+               "east-side": ((4.75, sea - 4.9, FLOOR + 1.55), (4.35, sea + 4.4, FLOOR - 1.75), 24, 0.6)}
     under = {"storage": ((8.6, 6.6, STORE + 1.7), (4.4, -0.3, STORE + 1.8), 21, 0.6), "storage-inside": ((1.45, -0.62, STORE + 1.55), (5.3, -4.4, STORE + 0.9), 15, 1.9),
-             "tank-room": ((12.4, 2.3, STORE + 1.9), (8.0, -1.3, STORE + 1.0), 24, 0.7), "tank-inside": ((8.05, -0.62, STORE + 1.55), (6.5, -2.2, STORE + 0.85), 15, 2.2)} if NEW else {}  # in the axes of the deck's front edge
+             "tank-room": ((11.9, -0.35, STORE + 1.85), (8.15, -1.5, STORE + 0.95), 21, 0.6), "tank-inside": ((8.05, -0.62, STORE + 1.55), (6.5, -2.2, STORE + 0.85), 15, 2.2)} if NEW else {}  # in the axes of the deck's front edge
     if view == "section":  # from the east, with the sea to the right; what is nearer than the slice is left out
         x, y0, z0, y1, z1 = new_cabin.SECTION
         wide, tall = y1 - y0, z1 - z0

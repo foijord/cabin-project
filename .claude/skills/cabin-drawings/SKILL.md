@@ -16,7 +16,7 @@ The plan is one file, `blender/new_cabin.json`. The 3D model, the web page and t
 
 **Only when the user asks for drawings.** They do not want the drawings done again for every change to the 3D model.
 
-5. **Draw:** `uv run drawings/make.py`. It names the sheets that differ from the last issue. Fix every `LOOK AT` line.
+5. **Draw:** `uv run drawings/make.py`. It names the sheets that differ from the last issue. Fix every `LOOK AT` line. New things in the plan that no sheet shows are listed in `NOT_DRAWN` in `make.py`: draw them, look at the sheets, and take them off the list. When you add something new to the plan without drawing it, put it there.
 6. **Look** at those sheets as pictures: `pdftoppm -r 100 -png`. The checks find clashes and sheets that are too full, but not a drawing that is wrong.
 7. **Issue,** when the user is happy: `uv run drawings/make.py --pictures --issue "Hva er endret"`, in Norwegian. Send the PDF and the CAD zip from `~/cabin-renders/drawings/P<n>/`.
 

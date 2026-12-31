@@ -113,6 +113,10 @@ def plans(plan, hems, storage, out):
     left.label(-5.35, 2.9, ["Paved corner"], 0.24)
     left.arrow((5.35, 6.4), (3.55, 6.4))
     left.label(4.9, 5.75, ["Front door"], 0.26)
+    steps = new_site.STEPS
+    left.label(4.6, 1.6, ["Path"], 0.22)
+    left.label(4.6, (steps[0][0] + steps[-1][0]) / 2, ["Steps"], 0.22)
+    left.arrow((4.6, steps[-1][0] - 0.25), (4.6, steps[-1][0] - 1.0))
     left.arrow((3.6, 13.75), (3.6, 14.35))
     left.label(2.35, 14.05, ["To the parking"], 0.24)
     left.label(-0.5, 4.55, ["Ladder to the hems"], 0.20)
@@ -153,7 +157,8 @@ def plans(plan, hems, storage, out):
     below.label(*deck_edge(4.3, (kayak[1] + kayak[3]) / 2), [f"Kayak, {kayak[2] - kayak[0]:.0f} m"], 0.2)
     for a, b in nc.STORAGE["doors"]:
         below.label(*deck_edge((a + b) / 2, -0.45), [f"Doors {b - a:.1f} m"], 0.2)
-    below.label(*deck_edge(x1 + 0.72, (p + q) / 2 - 0.25), ["Own door"], 0.2)
+    below.label(*deck_edge(x1 + 1.05, (p + q) / 2 - 0.05), ["Own door"], 0.2)
+    below.label(4.6, (steps[0][0] + steps[-1][0]) / 2 + 0.3, ["Steps", f"{len(steps)} of {100 * new_site.STEP:.0f} cm"], 0.2)
 
     top, gap = round(0.95 * scale), round(0.35 * scale)
     sheet = Image.new("RGB", (left.image.width + gap + max(right.image.width, below.image.width), top + left.image.height), (255, 255, 255))

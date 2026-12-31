@@ -40,12 +40,16 @@ STORAGE = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(nc.STORAGE["wa
 STORE_DOORS = [tuple(round(v + CORNER[0], 3) for v in door) for door in nc.STORAGE["doors"]]
 assert CORNER[1] == _east[1], "the front of the deck has to be square with the cabin"
 LAWN = STORE - 0.07
+WALK = nc.PLAN["walk"]  # the path along the east side and the steps from it down to the yard
+STEP = (WALK["level"] - (STORE - 0.05)) / WALK["risers"]
+STEPS = [(round(WALK["landing"][1] - k * WALK["tread"], 3), round(WALK["level"] - k * STEP, 4)) for k in range(WALK["risers"])]  # the front edge of every step from the landing down, as (t, height of its top)
+WALK_BOX = WALK["x"][0], STEPS[-1][0], WALK["x"][1], WALK["start"]
 _room = nc.STORAGE.get("room")  # the room for the sewage tank, in the front east corner of the storage
 if _room:
     ROOM = (CORNER[0] + _room["walls"][0] + _room["wall"], STORAGE[1] + nc.STORAGE["wall"], STORAGE[2] - nc.STORAGE["wall"], CORNER[1] + _room["walls"][1] - _room["wall"])  # inside its concrete walls
     ROOM_DOOR = tuple(round(v + CORNER[1], 3) for v in _room["door"])  # along t, in the east wall
     TANK = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(_room["tank"]))
-    YARD = STORAGE[2] + _room["yard"], ROOM_DOOR[1] + 0.12  # the level ground outside its door goes so far east and so far inland
+    YARD = STORAGE[2] + _room["yard"], STEPS[-1][0]  # the level ground outside its door goes so far east, and inland to the foot of the steps
 BANK = nc.PLAN["bank"]
 PARCEL = [(a - scene["property"]["x"], b - scene["property"]["z"]) for a, b in scene["teig"]["polygons"][0]["exterior"][:-1]]  # the plot; in the file its last corner is the first one again
 
@@ -188,6 +192,25 @@ def _cut():
 CUT = _cut()
 
 
+def _along_walk(x, t, old, new):
+    """The ground by the path and the steps. East of them it is filled up or cut down to their edge. Between the steps and the storage it stays high, held by stones: lower ground there would count against the height of the cabin."""
+    (x0, _, x1, _), first = WALK_BOX, STEPS[0][0]
+    line = np.interp(t, *zip(*STEPS[::-1], (WALK["landing"][0], WALK["level"]), (WALK["start"], PAVING)))  # the path, and further down the front edges of the steps
+    east, west = np.maximum(x - x1 - 0.08, 0), np.maximum(x0 - 0.08 - x, 0)
+    bank = np.interp(t, (0.0, 1.0), (1.8, 0.6))  # stones by the landing and the steps, grass further up
+    right = np.clip(old, line - 0.03 - bank * east, line + 0.02 + 2.2 * east)
+    left = np.where(t > CABIN[1], np.maximum(new, line - 0.03 - west), np.minimum(new, line + 0.02 + 3.0 * west))
+    return np.select([x > x1, x < x0], [right, left], line - np.where(t < first, STEP + 0.05, 0.10))
+
+
+def surface(x, t):
+    """What you stand on: the path and the steps on the east side, and the ground everywhere else."""
+    level = np.interp(t, (WALK["landing"][0], WALK["start"]), (WALK["level"], PAVING))
+    for edge, top in STEPS:
+        level = np.where(np.asarray(t) < edge, top - STEP, level)
+    return np.where(away(x, t, WALK_BOX) == 0, level, grade(x, t))
+
+
 def grade(x, t):
     """The finished ground: a level strip round the cabin with a slope behind it, the lawn cut down in front of the storage doors."""
     x, t = np.asarray(x, float), np.asarray(t, float)
@@ -202,14 +225,15 @@ def grade(x, t):
     x0, t0, x1, t1 = STORAGE
     side = np.maximum(x0 - x, x - x1)  # filled up beside the storage to just under the beams of the deck
     fill = DECK - 0.53 - 0.02 * side - 0.5 * np.maximum(side - 1.2, 0) - 0.7 * np.maximum(t0 + 1.05 - t, 0)
-    new = np.where((side > 0) & (t < CABIN[1]) & (t > t0), np.maximum(new, fill), new)
+    new = np.where((side > 0) & (t < CABIN[1]) & (t > t0) & (x < WALK["x"][0]), np.maximum(new, fill), new)
     new = np.minimum(new, DECK - 0.50 + 4 * np.maximum(beside(x, t, DECK_RING) - 0.15, 0))  # room for the beams of the deck
     front, east = t0 - t, YARD[0] if _room else x1 + 0.10
-    lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + 0.6 * np.maximum(x - east, 0)
+    edge = np.interp(t, (t0 - 0.8, t0), (0.6, 2.2)) * np.maximum(x - east, 0)  # stones along the yard, grass further out
+    lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + edge
     new = np.where(front > -0.05, np.minimum(new, lawn), new)
     if _room:  # by the door of the tank room, with a stone slope of 1:1 up to the lawn behind it
-        new = np.where((x > x1 - 0.1) & (front <= -0.05), np.minimum(new, LAWN + np.hypot(0.6 * np.maximum(x - east, 0), np.maximum(t - YARD[1], 0))), new)
-    return new
+        new = np.where((x > x1 - 0.1) & (front <= -0.05), np.minimum(new, LAWN + np.hypot(edge, np.maximum(t - YARD[1], 0))), new)
+    return np.where((x > np.where(t > CABIN[1], CABIN[2], x1)) & (t > WALK_BOX[1]) & (t < WALK_BOX[3]), _along_walk(x, t, old, new), new)
 
 
 def stair():
@@ -220,7 +244,7 @@ def stair():
     middle, out = a + along * s["at"], np.array([-along[1], along[0]])
     if beside(*(middle + out * 0.3), DECK_RING) == 0:
         out = -out
-    drop = DECK - float(grade(*(middle + out * 1.4)))
+    drop = DECK - float(surface(*(middle + out * 1.4)))
     steps = max(1, math.ceil(drop / 0.19))
     return middle, along, out, steps, drop / steps, drop
 
@@ -305,4 +329,4 @@ def rails():
                 line = [a + u * (s["at"] + s["width"] / 2)]
             line.append(b)
         lines.append(line)
-    return lines
+    return [line for line in lines if len(line) > 2 or math.dist(*line) > 0.1]  # nothing where the stair is right by the corner

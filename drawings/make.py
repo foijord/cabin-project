@@ -38,7 +38,10 @@ NAMES = {"length outside": ("Utvendig lengde", "m", 2), "width outside": ("Utven
          "bank to boundary": ("Skråningen til eiendomsgrense", "m", 2), "bank height behind": ("Høyden på skråningen mot veien", "m", 1), "cabin to building line": ("Hytte til byggegrense", "m", 2), "storage to building line": ("Bod til byggegrense", "m", 2), "dug m3": ("Graving", "m³", 0)}
 # parts of the plan where a change shows no number above
 PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører er flyttet eller endret", "furniture": "Møbleringen er endret", "deck": "Terrassen er endret", "bank": "Skråningen bak hytta er endret", "storage": "Boden er endret",
-         "ladder": "Stigen er flyttet", "stove": "Ovnen er flyttet", "paving": "Hellene er endret", "front": "Glassfronten er endret", "overhang": "Takutstikkene er endret", "chimney": "Pipa er endret", "pipes": "Avløpsplanen er endret", "rail": "Rekkverkshøyden er endret"}
+         "ladder": "Stigen er flyttet", "stove": "Ovnen er flyttet", "paving": "Hellene er endret", "walk": "Stien og trappa på østsida er endret", "front": "Glassfronten er endret", "overhang": "Takutstikkene er endret", "chimney": "Pipa er endret", "pipes": "Avløpsplanen er endret", "rail": "Rekkverkshøyden er endret"}
+
+# parts of the plan that no sheet shows yet. Nothing can be issued before they are drawn and taken out here
+NOT_DRAWN = {"walk": "the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard"}
 
 
 def last_issue():
@@ -208,6 +211,7 @@ def main():
             info["changes"] = [f"P1: {opts.issue}"]
         info["changes"] += [(f"{ACCEPTED}: {q[0]}" + (f" ({q[2]})" if q[2] else ""), "#b3202c") for q in broken]
         prints, faults = draw(folder, info, wanted)
+        faults += [text for part, text in NOT_DRAWN.items() if part in plan]
         count, wrong = check_cad(folder, d)
         print(f"DRAWN  {len(prints)} sheets, {count} CAD files" + (f"; different from P{number}: {', '.join(redrawn) or 'none'}" if before else ""))
         for q in [*faults, *wrong]:
