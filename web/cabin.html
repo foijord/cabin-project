@@ -3,12 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <title>The new cabin</title>
-    <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to look around, pinch or scroll to move, tap a spot to go there, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
+    <meta name="claude:search" content="A 3D model of a planned cabin by the sea that you can walk around in. Drag to turn, pinch or scroll to zoom, double-tap a point to circle around it, switch on Walk to go on foot, and use the buttons to visit each room, the loft, the storage and the tank room under the deck, the path and the steps on the east side, the pipes in the ground, the lawn and the view from above with the roof off. It looks like a photo of a wooden cabin on a rocky shore on a July afternoon. Also known as a virtual tour, walkthrough or architectural model." />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/cabin/style.css" />
   </head>
   <body>
-    <canvas id="view" tabindex="0" aria-label="The new cabin in 3D. Use the buttons below to go to a room, or the arrow keys to walk."></canvas>
+    <canvas id="view" tabindex="0" aria-label="The new cabin in 3D. Use the buttons below to go to a room, the arrow keys to move, and plus and minus to zoom."></canvas>
+    <div id="pivot" aria-hidden="true"></div>
     <div id="labels" hidden></div>
     <header>
       <h1>The new cabin</h1>
@@ -20,13 +21,16 @@
       </details>
     </header>
     <nav aria-label="Places">
-      <p id="hint">Drag to look around, pinch or scroll to move, tap a spot to go there</p>
+      <p id="hint" class="gone"></p>
       <div id="legend" hidden>
         <span style="--color: #c9602a">Sewage, runs down to the tank</span>
         <span style="--color: #8040c8">Sewage, pumped</span>
         <span style="--color: #2f8fe0">Drinking water</span>
       </div>
-      <div id="places"></div>
+      <div id="row">
+        <button id="walk" type="button" aria-pressed="false">Walk</button>
+        <div id="places"></div>
+      </div>
     </nav>
     <div id="loading" role="status">
       <h1>The new cabin</h1>

@@ -117,14 +117,37 @@ async function start() {
 
   // ---------- floors and walls to walk between ----------
   const { cabin, storage, deck } = model;
-  const floors = new Solid([near, wide, solid.yard, solid.site]);
+  const earth = new Solid([near, wide]);
+  const built = new Solid([solid.yard, solid.site]);
   const walls = new Solid([solid.in, solid.out, solid.yard, solid.store, solid.site, ...glass]);
   const down = new THREE.Vector3(0, 0, -1);
-  mover.lowest = (x, y) => {
-    const hit = floors.hit(new THREE.Vector3(x, y, 60), down, 60);
-    return Math.max(0, hit ? 60 - hit.far : 0) + 0.5;
+  /** The height of the first surface below a point. */
+  const below = (what: Solid, p: THREE.Vector3, far = 40) => {
+    const hit = what.hit(p, down, far);
+    return hit ? p.z - hit.far : -Infinity;
+  };
+  mover.ground = (x, y) => Math.max(0, below(earth, new THREE.Vector3(x, y, 60), 60)); // or the sea. A roof or a deck does not lift you
+  mover.sight = (eye, aim) => {
+    let high = -Infinity;
+    for (let s = 0.24; s < 1; s += 0.04) high = Math.max(high, (mover.ground(aim.x + (eye.x - aim.x) * s, aim.y + (eye.y - aim.y) * s) - aim.z) / s);
+    return aim.z + Math.min(high + 0.15, 1.2 * Math.hypot(eye.x - aim.x, eye.y - aim.y));
   };
   const ray = new THREE.Raycaster();
+  /** What the ray meets first: the ground, something that is built, or the sea. */
+  const meet = () => {
+    ray.near = 0;
+    ray.far = 300;
+    const house = groups[version].children.filter((o) => o instanceof THREE.Mesh && !o.name.includes("-clear"));
+    const hit: THREE.Intersection | undefined = ray.intersectObjects([near, wide, solid.yard, solid.store, solid.site, solid.neighbour, ...house], false)[0];
+    const { origin, direction } = ray.ray;
+    const sea = origin.z > 0 && direction.z < 0 ? -origin.z / direction.z : Infinity;
+    if (sea < Math.min(hit?.distance ?? Infinity, 150)) return { point: ray.ray.at(sea, new THREE.Vector3()), far: sea, hit: null };
+    return hit ? { point: hit.point, far: hit.distance, hit } : null;
+  };
+  mover.ahead = (from, way) => {
+    ray.set(from, way);
+    return meet()?.far ?? null;
+  };
   const upright = (hit: THREE.Intersection) => {
     const at = (hit.object as THREE.Mesh).geometry.getAttribute("position");
     const [a, b, c] = [hit.face!.a, hit.face!.b, hit.face!.c].map((i) => new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(hit.object.matrixWorld));
@@ -151,8 +174,9 @@ async function start() {
     if (inCabin(p)) return cabin.floor + (within(cabin, p)[2] > cabin.loft.floor + 0.2 ? cabin.loft.floor + 0.95 : 1.6);
     if (inStore(p)) return storage.floor + 1.55;
     if (p.z > cabin.deck + 0.3 && inside(deck, p.x, p.y)) return cabin.deck + 1.62;
-    const hit = floors.hit(p.clone().setZ(p.z + 0.2), down, 40);
-    return hit ? Math.max(p.z + 0.2 - hit.far, 0.2) + 1.65 : null;
+    const from = p.clone().setZ(p.z + 0.2);
+    const ground = Math.max(below(earth, from), below(built, from));
+    return ground > -Infinity ? Math.max(ground, 0.2) + 1.65 : null;
   };
   mover.floor = standing;
   mover.free = (from, step) => {
@@ -174,13 +198,14 @@ async function start() {
     { id: "sea", name: "From the sea", stand: () => ({ eye: new THREE.Vector3(-14, 43, 9), aim: place(cabin, -0.6, 1, 0.6), wide: 62, foot: false }), upright: 44 },
     { id: "rooms", name: "Rooms from above", version: "rooms", stand: () => at(cabin, [0, 12.6, 23], [0, 6.7, 0], 60, false), upright: 33 },
     { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44 },
-    { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: true }) },
+    { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: false }) },
     { id: "deck", name: "Deck", stand: () => at(cabin, [1.0, -1.2, drop + 1.62], [-3.2, -20, -0.6], 84) },
-    { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81) },
+    { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81, false) },
     { id: "store-in", name: "In the storage", stand: () => at(storage, [1.5, 0.75, 1.55], [5.3, 4.3, 0.95], 98) },
-    { id: "tank", name: "Tank room", stand: () => at(storage, [10.6, -1.35, 1.65], [7.3, 1.35, 0.95], 72) },
+    { id: "east", name: "East side", stand: () => at(cabin, [4.75, 4.9, 1.45], [4.4, -4.2, -1.7], 78) },
+    { id: "tank", name: "Tank room", stand: () => at(storage, [11.9, 0.35, 1.85], [8.15, 1.5, 0.95], 74, false) },
     { id: "pipes", name: "Pipes", version: "rooms", stand: () => at(cabin, [18.5, -3.5, 28], [0.2, 1.2, 0], 63, false), upright: 66 },
-    { id: "arrival", name: "Front door", stand: () => at(cabin, [9, 18, 3.2], [0.4, 8.6, 1.2], 67) },
+    { id: "arrival", name: "Front door", stand: () => at(cabin, [9, 18, 3.2], [0.4, 8.6, 1.2], 67, false) },
     { id: "hall", name: "Hall", stand: () => at(cabin, [2.75, 6.25, 1.6], [0.6, 6.95, 1.35], 94) },
     { id: "living", name: "Living room", stand: () => at(cabin, [2.55, 0.45, 1.6], [-1.3, 5.6, 1.75], 94) },
     { id: "view", name: "Sea view", stand: () => at(cabin, [0.35, 5.0, 1.6], [-0.3, -6, 1.15], 88) },
@@ -273,15 +298,46 @@ async function start() {
     for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === id));
     if (id) buttons.get(id)!.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
   };
+  // ---------- what the hands do, told the first time ----------
+  const hint = $("hint");
+  const hands = phone
+    ? ["Drag to turn, pinch to zoom, double-tap a point to circle around it", "Drag to look around, tap where you want to go, pinch to leave the ground"]
+    : ["Drag to turn, scroll or pinch to zoom, double-click a point to circle around it", "Drag to look around, click where you want to go, scroll to leave the ground"];
+  const known = [false, false];
+  const tell = () => {
+    const now = Number(mover.walking);
+    if (!known[now]) hint.textContent = hands[now];
+    hint.classList.toggle("gone", known[now]);
+  };
+  mover.onUse = () => {
+    mark(null);
+    known[Number(mover.walking)] = true;
+    hint.classList.add("gone");
+  };
+
+  let opened = false; // whether the roof came off because you backed out of a room
+  let roomBefore = false; // whether the eyes were in the cabin in the last picture
+  const close = () => {
+    opened = false;
+    if (version !== "whole") void show("whole").catch(fail);
+  };
+  const open = () => {
+    const [, t, h] = within(cabin, mover.pivot);
+    opened = true;
+    void show(h > cabin.loft.floor && t > cabin.loft.from ? "hems" : "rooms").catch(fail);
+  };
   const goTo = async (spot: Spot, seconds = 1.6) => {
     mark(spot.id);
+    opened = false;
     const next = spot.version ?? "whole";
     if (next !== version) await show(next).catch(fail);
     see(spot.id === "pipes");
     const stand = spot.stand();
     if (spot.upright && canvas.clientWidth < canvas.clientHeight * 0.8) stand.wide = spot.upright;
     mover.go(stand, seconds);
+    if (!mover.flying) roomBefore = inCabin(stand.eye);
     if (!seconds) settle = true;
+    tell();
   };
   for (const spot of spots) {
     const button = document.createElement("button");
@@ -299,38 +355,55 @@ async function start() {
     buttons.set(spot.id, button);
     row.append(button);
   }
-  mover.onUse = () => {
-    mark(null);
-    $("hint").classList.add("gone");
-  };
-  mover.onTap = (px, py, twice) => {
-    const box = canvas.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((px - box.left) / box.width) * 2 - 1, 1 - ((py - box.top) / box.height) * 2), camera);
-    ray.near = 0;
-    ray.far = 200;
-    const house = groups[version].children.filter((o) => o instanceof THREE.Mesh && !o.name.includes("-clear"));
-    const hit = ray.intersectObjects([near, wide, solid.yard, solid.store, solid.site, solid.neighbour, ...house], false)[0];
-    if (!hit || hit.point.z < 0.12) return;
+  /** Walk to what was tapped: onto a floor or the ground, or up to a wall as far as the way is clear. */
+  const walkTo = (hit: THREE.Intersection) => {
+    if (hit.point.z < 0.12) return;
     if (upright(hit) > (hit.object === near || hit.object === wide ? 0.6 : 0.985)) {
       const spot = hit.point.clone().setZ(hit.point.z + 0.5);
       const high = standing(spot);
       const roof = hit.object === solid.out && !inCabin(spot) && !inside(deck, spot.x, spot.y);
-      if (high !== null && !roof && high - hit.point.z < 1.9) {
-        mark(null);
-        $("hint").classList.add("gone");
-        if (version !== "whole") void show("whole");
-        mover.step(spot.setZ(high));
-        return;
-      }
+      if (high !== null && !roof && high - hit.point.z < 1.9) return mover.step(spot.setZ(high));
     }
-    if (mover.foot) {
-      // a wall, or something in the room: go up to it, as far as the way is clear
-      const flat = hit.point.clone().sub(mover.eye).setZ(0);
-      const spot = mover.eye.clone().addScaledVector(flat.clone().normalize(), Math.max(0, flat.length() - 1.1));
-      const high = standing(spot);
-      if (flat.length() > 1.6 && high !== null && Math.abs(high - mover.eye.z) < 1.2) mover.step(spot.setZ(high));
-    } else if (twice) mover.go({ eye: hit.point.clone().add(mover.eye.clone().sub(hit.point).multiplyScalar(0.6)), aim: hit.point, wide: mover.wide, foot: false }, 0.9);
+    const flat = hit.point.clone().sub(mover.eye).setZ(0);
+    const spot = mover.eye.clone().addScaledVector(flat.clone().normalize(), Math.max(0, flat.length() - 1.1));
+    const high = standing(spot);
+    if (flat.length() > 1.6 && high !== null && Math.abs(high - mover.eye.z) < 1.2) mover.step(spot.setZ(high));
   };
+  let tapped: ReturnType<typeof meet> = null;
+  mover.onTap = (px, py, twice) => {
+    if (!twice) {
+      const box = canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((px - box.left) / box.width) * 2 - 1, 1 - ((py - box.top) / box.height) * 2), camera);
+      tapped = meet();
+      if (tapped?.hit && mover.walking) {
+        mover.onUse();
+        walkTo(tapped.hit);
+      }
+    } else if (tapped) {
+      // the point under the first tap, for by the second one you may already have begun to walk
+      mover.circle(tapped.point);
+      mover.onUse();
+      if (opened && !inCabin(tapped.point)) close();
+    }
+  };
+  const walk = $<HTMLButtonElement>("walk");
+  walk.addEventListener("click", () => {
+    mark(null);
+    if (mover.walking) {
+      const room = inCabin(mover.eye);
+      mover.rise();
+      if (room) open();
+    } else {
+      // down on your feet, a few steps in front of the point you were circling around
+      const aim = mover.pivot;
+      const back = mover.eye.clone().sub(aim).setZ(0);
+      const spot = aim.clone().addScaledVector(back.clone().normalize(), Math.min(2.5, back.length()));
+      spot.z = inCabin(aim) || inStore(aim) ? aim.z + 0.5 : Math.max(aim.z, mover.ground(spot.x, spot.y)) + 0.8;
+      close();
+      mover.step(spot.setZ(standing(spot) ?? mover.ground(spot.x, spot.y) + 1.65));
+    }
+    tell();
+  });
 
   // ---------- drawing ----------
   const virtual = new THREE.PerspectiveCamera();
@@ -354,10 +427,25 @@ async function start() {
   let checked = performance.now();
   let moved = performance.now();
   const before = new THREE.Matrix4();
+  const pivot = $("pivot");
   const draw = (now: number) => {
     // While nothing moves but the sea, a few pictures a second will do: it spares the battery.
     mover.update(Math.min(0.1, (now - checked) / 1000));
     checked = now;
+    if (walk.getAttribute("aria-pressed") !== String(mover.walking)) walk.setAttribute("aria-pressed", String(mover.walking));
+    const turning = !mover.walking && now - mover.used < 700;
+    pivot.classList.toggle("on", turning);
+    if (turning) {
+      const p = mover.pivot.project(camera);
+      pivot.style.transform = `translate(${((p.x + 1) / 2) * canvas.clientWidth}px, ${((1 - p.y) / 2) * canvas.clientHeight}px)`;
+    }
+    // Whoever backs out of a room still wants to see it: the roof comes off, and goes on again when you come back in.
+    const roomNow = inCabin(camera.position);
+    if (!mover.flying && !mover.walking && roomNow !== roomBefore) {
+      if (roomNow && opened) close();
+      else if (!roomNow && version === "whole" && inCabin(mover.aim)) open();
+    }
+    roomBefore = roomNow;
     const still = camera.matrixWorld.equals(before);
     if (!still) moved = now;
     if (now - moved > 2500 && now - last < (now - moved > 40000 ? 140 : 45)) return;

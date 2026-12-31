@@ -105,6 +105,7 @@ export class Store {
     texture.colorSpace = THREE.NoColorSpace;
     texture.flipY = false;
     texture.anisotropy = sharp;
+    if (name.startsWith("above")) texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping; // the ground reaches a little further than its picture
     texture.needsUpdate = true;
     URL.revokeObjectURL(address); // the picture is decoded: the address has done its work
     return texture;
