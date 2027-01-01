@@ -88,8 +88,8 @@ def surveyed(px, py):
     return _between(SURVEY["shift"], float(SURVEY["west"]), float(SURVEY["south"]), float(SURVEY["cell"]), px, py) if SURVEY else np.zeros(np.shape(px))
 
 
-def beside(x, t, ring):
-    """How far a point is from an area, 0 inside it."""
+def _edge(x, t, ring):
+    """How far a point is from the edge of an area, and whether it is inside it."""
     x, t = np.asarray(x, float), np.asarray(t, float)
     off, within = np.full(x.shape, np.inf), np.zeros(x.shape, bool)
     for (ax, at), (bx, bt) in zip(ring, [*ring[1:], ring[0]]):
@@ -97,7 +97,19 @@ def beside(x, t, ring):
         off = np.minimum(off, np.hypot(x - ax - s * (bx - ax), t - at - s * (bt - at)))
         if at != bt:
             within ^= ((at > t) != (bt > t)) & (x < ax + (t - at) * (bx - ax) / (bt - at))
+    return off, within
+
+
+def beside(x, t, ring):
+    """How far a point is from an area, 0 inside it."""
+    off, within = _edge(x, t, ring)
     return np.where(within, 0.0, off)
+
+
+def deep_in(x, t, ring):
+    """How far inside an area a point is, 0 outside it."""
+    off, within = _edge(x, t, ring)
+    return np.where(within, off, 0.0)
 
 
 def _bend(r2):

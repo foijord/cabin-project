@@ -161,14 +161,17 @@ button:focus-visible {
 
 @media (min-width: 900px) and (min-height: 600px) {
   #row {
-    max-width: 1140px;
+    max-width: min(1500px, calc(100vw - 28px));
     margin: 0 auto;
+    padding-left: 0;
   }
   #places {
     flex-wrap: wrap;
+    gap: 7px;
+    padding-right: 0;
     mask-image: none;
   }
-  button { min-height: 40px; }
+  button { min-height: 38px; padding: 0 13px; }
 }
 
 /* one of a few: which stage to show, and which step of the groundwork */
@@ -327,7 +330,7 @@ button:focus-visible {
 @media (max-width: 700px) {
   header { padding: 7px 14px 8px; }
   h1 { font-size: 1.25rem; }
-  header > p { display: none; }
+  header > p:not(.here) { display: none; } /* there is room for the size of a room, but not for more */
   #labels div { padding: 1px 5px; }
   .choice button { padding: 0 14px; }
 }

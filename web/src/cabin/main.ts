@@ -1,10 +1,11 @@
 /** The cabin as it is today, the groundwork and the new cabin, as a model to walk around in. */
 import * as THREE from "three";
 import { COLORS, digging, share, STEPS, told, type Step } from "./digging";
-import { clearGlass, darkGlass, eye, ground, heaven, painted, trees, water, type Brightness, type Shared } from "./looks";
-import { inside, place, Solid, Store, within, type Axes } from "./model";
+import { clearGlass, darkGlass, eye, ground, heaven, lookingGlass, painted, trees, water, type Brightness, type Shared } from "./looks";
+import { area, inside, place, Solid, Store, within, type Axes } from "./model";
 import { Mover, type Stand } from "./mover";
 import { pipes } from "./pipes";
+import { growth, heights } from "./plants";
 import "./style.css";
 
 type Version = "whole" | "hems" | "rooms";
@@ -31,6 +32,8 @@ interface Spot {
   stand: () => Stand;
   /** How wide the view is on an upright phone, where the normal width would show too much above and below. */
   upright?: number;
+  /** Whether all of it has to show, above the buttons and not behind them. */
+  whole?: boolean;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -65,7 +68,10 @@ async function start() {
   const nothing = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   nothing.needsUpdate = true;
   const reflection = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true });
-  const shared: Shared = { gain: model.gain, sky, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
+  const plain = new THREE.DataArrayTexture(new Uint8Array(6).fill(128), 1, 1, 6); // until the grain is there: no lighter and no darker
+  plain.format = THREE.RedFormat;
+  plain.needsUpdate = true;
+  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
   const uses = new Map<string, THREE.IUniform[]>(); // where each picture is shown, to put a sharper one in its place
   const groups: Record<Version, THREE.Group> = { whole: new THREE.Group(), hems: new THREE.Group(), rooms: new THREE.Group() };
   const fresh = new THREE.Group(); // what there is only with the new cabin
@@ -87,11 +93,14 @@ async function start() {
   /** The ground with its picture: near the cabin every stage has its own, further out it is the same. */
   const soil = (name: string, window: number[]) => {
     const land = ground(shared, maps.get(name)!, window, maps.get("above-wide")!, model.above.wide, model.above.rock);
+    land.uniforms.cover.value = nothing;
     uses.set(name, [land.uniforms.near]);
     uses.get("above-wide")!.push(land.uniforms.wide);
     return land;
   };
   const land = soil("above-near", model.above.near);
+  /** For the plants: the ground of each stage, how high it lies, and the map of where lawn and heath are. */
+  const lands = new Map<StageName, { mesh: THREE.Mesh; land: THREE.ShaderMaterial; window: number[]; high: THREE.Texture; cover: THREE.Texture | null }>();
   const earthly = (name: string, material: THREE.Material) => {
     const mesh = store.mesh(name, material);
     mesh.geometry.computeVertexNormals(); // to know what is steep
@@ -101,6 +110,7 @@ async function start() {
   const wide = earthly("ground-wide", land);
   fresh.add(near);
   scene.add(wide);
+  lands.set("new", { mesh: near, land, window: model.above.near, high: heights(renderer, near, model.above.near), cover: null });
   const solid: Record<string, THREE.Mesh> = {
     out: add("cabin-out", "outside", groups.whole), in: add("cabin-in", "rooms", groups.whole),
     yard: add("yard-out", "outside", fresh), store: add("yard-in", "store", fresh), site: add("site", "outside"), tub: add("tub", "outside"), neighbour: add("neighbour", "outside"),
@@ -119,6 +129,29 @@ async function start() {
     if (name === "cabin-clear" || name === "yard-clear") glass.push(mesh);
     (name.startsWith("cabin") ? groups.whole : name.startsWith("hems") ? groups.hems : name.startsWith("rooms") ? groups.rooms : name.startsWith("yard") ? fresh : scene).add(mesh);
   }
+
+  /** What the mirror in the bathroom shows: the room, seen once from the middle of it. */
+  const bath = model.cabin.rooms.find((room) => room.name === "Bathroom")?.ring ?? [];
+  const [lowest, highest] = [Math.min, Math.max].map((pick) => [0, 1].map((k) => pick(...bath.map((p) => p[k]))));
+  const inBath = [lowest[0] + 0.38 * (highest[0] - lowest[0]), lowest[1] + 0.42 * (highest[1] - lowest[1]), 1.45]; // not in the shower
+  const mirrored_ = new THREE.WebGLCubeRenderTarget(512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  let mirrorDone = !("cabin-mirror" in model.shapes); // it is drawn when somebody comes indoors
+  const reflect_ = () => {
+    mirrorDone = true;
+    const seer = new THREE.CubeCamera(0.03, 60, mirrored_);
+    seer.position.copy(place(model.cabin, inBath[0], inBath[1], inBath[2]));
+    const shown = [groups.whole.visible, fresh.visible];
+    groups.whole.visible = fresh.visible = true;
+    shared.reflection.value = nothing; // it cannot be read while it is being drawn
+    const air = eye.openAir.value;
+    eye.mirror.value = 1;
+    eye.openAir.value = 0; // the glass of the shower mirrors the room, not the sky
+    seer.update(renderer, scene);
+    eye.mirror.value = 0;
+    eye.openAir.value = air;
+    [groups.whole.visible, fresh.visible] = shown;
+  };
+  if ("cabin-mirror" in model.shapes) groups.whole.add(store.mesh("cabin-mirror", lookingGlass(shared, mirrored_.texture, model.cabin, [...lowest, 0], [...highest, model.cabin.ceiling], inBath)));
 
   const card = new THREE.InstancedBufferGeometry();
   card.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
@@ -215,11 +248,12 @@ async function start() {
     const [x0, t0, x1, t1] = storage.walls;
     return stage === "new" && x > x0 && x < x1 && t > t0 && t < t1 && h > -0.3 && h < storage.height + 0.1;
   };
+  const onDeck = (p: THREE.Vector3) => [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]].some(([x, y]) => inside(deck, p.x + x, p.y + y));
   /** How high the eyes are above sea level for someone standing here. */
   const standing = (p: THREE.Vector3): number | null => {
     if (inCabin(p)) return cabin.floor + (within(cabin, p)[2] > cabin.loft.floor + 0.2 ? cabin.loft.floor + 0.95 : 1.6);
     if (inStore(p)) return storage.floor + 1.55;
-    if (stage === "new" && p.z > cabin.deck + 0.3 && inside(deck, p.x, p.y)) return cabin.deck + 1.62;
+    if (stage === "new" && p.z > cabin.deck + 0.3 && onDeck(p)) return cabin.deck + 1.62; // also by the railing and the chairs
     const from = p.clone().setZ(p.z + 0.2);
     const ground = Math.max(below(here().earth, from), below(here().built, from));
     return ground > -Infinity ? Math.max(ground, 0.2) + 1.65 : null;
@@ -253,17 +287,17 @@ async function start() {
   const drop = cabin.deck - cabin.floor;
   const spots: Spot[] = [
     { id: "sea", name: "From the sea", stand: () => ({ eye: new THREE.Vector3(-14, 43, 9), aim: place(cabin, -0.6, 1, 0.6), wide: 62, foot: false }), upright: 44 },
-    { id: "rooms", name: "Rooms from above", version: "rooms", stand: () => at(cabin, [0, 12.6, 23], [0, 6.7, 0], 60, false), upright: 33 },
-    { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44 },
+    { id: "rooms", name: "Rooms from above", version: "rooms", stand: () => at(cabin, [0, 12.6, 23], [0, 6.3, 0], 60, false), upright: 33, whole: true },
+    { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44, whole: true },
     { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: false }) },
     { id: "deck", name: "Deck", stand: () => at(cabin, [1.0, -1.2, drop + 1.62], [-3.2, -20, -0.6], 84) },
     { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81, false) },
     { id: "store-in", name: "In the storage", stand: () => at(storage, [1.5, 0.75, 1.55], [5.3, 4.3, 0.95], 98) },
     { id: "east", name: "East side", stand: () => at(cabin, [4.75, 4.9, 1.45], [4.4, -4.2, -1.7], 78) },
     { id: "tank", name: "Tank room", stand: () => at(storage, [11.9, 0.35, 1.85], [8.15, 1.5, 0.95], 74, false) },
-    { id: "pipes", name: "Pipes", version: "rooms", stand: () => at(cabin, [18.5, -3.5, 28], [0.2, 1.2, 0], 63, false), upright: 66 },
+    { id: "pipes", name: "Pipes", version: "rooms", stand: () => at(cabin, [18.5, -3.5, 28], [0.2, 1.2, 0], 63, false), upright: 66, whole: true },
     { id: "arrival", name: "Front door", stand: () => at(cabin, [9, 18, 3.2], [0.4, 8.6, 1.2], 67, false) },
-    { id: "hall", name: "Hall", stand: () => at(cabin, [2.75, 6.25, 1.6], [0.6, 6.95, 1.35], 94) },
+    { id: "hall", name: "Hall", stand: () => at(cabin, [1.08, 5.96, 1.6], [3.05, 6.78, 1.0], 98) },
     { id: "living", name: "Living room", stand: () => at(cabin, [2.55, 0.45, 1.6], [-1.3, 5.6, 1.75], 94) },
     { id: "view", name: "Sea view", stand: () => at(cabin, [0.35, 5.0, 1.6], [-0.3, -6, 1.15], 88) },
     { id: "bedroom-1", name: "Bedroom 1", stand: () => at(cabin, [-0.5, 9.75, 1.6], [-2.5, 11.4, 0.95], 94) },
@@ -282,9 +316,9 @@ async function start() {
     { id: "today-porch", name: "Porch", stage: "today", stand: () => at(old, [-2.2, -3.1, 1.25], [-4.7, 3.6, 0.9], 76) },
     { id: "today-east", name: "East side", stage: "today", stand: () => at(old, [4.75, 4.9, 1.36], [4.4, -4.2, -1.7], 78) },
     { id: "today-back", name: "Behind", stage: "today", stand: () => at(old, [1.5, 22, 6.4], [0.3, 10, 0], 62, false) },
-    { id: "today-above", name: "From above", stage: "today", stand: () => at(old, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44 },
+    { id: "today-above", name: "From above", stage: "today", stand: () => at(old, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44, whole: true },
     { ...sea, id: "groundwork", stage: "dig" },
-    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [13, 1.5, 15], [-0.4, 2.9, -1.4], 56, false), upright: 50 },
+    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [13, 1.5, 15], [-0.4, 2.9, -1.4], 56, false), upright: 50, whole: true },
     { ...lawn, id: "dig-lawn", stage: "dig" },
     { id: "dig-in", name: "In the pit", stage: "dig", stand: () => at(cabin, [2.5, -4.9, -0.88], [-3.2, 1.6, -0.9], 90) },
     { ...arrival, id: "dig-back", name: "Behind", stage: "dig" },
@@ -336,7 +370,7 @@ async function start() {
     return tag;
   };
   const names = cabin.rooms.map((room) => {
-    const size = Math.abs(room.ring.reduce((sum, [x, y], i) => sum + x * room.ring[(i + 1) % room.ring.length][1] - room.ring[(i + 1) % room.ring.length][0] * y, 0)) / 2;
+    const size = area(room.ring);
     return { tag: label("rooms", room.name, `${size.toFixed(1)} m²`), size, at: place(cabin, room.label[0], room.label[1], 1.5) };
   });
   const runs = model.pipes.map((pipe) => pipe.run);
@@ -348,18 +382,61 @@ async function start() {
   names.sort((a, b) => b.size - a.size); // where there is no space for all, the bigger rooms keep their names
   const placeNames = () => {
     const taken: [number, number, number, number][] = [];
+    const [wide, tall] = [canvas.clientWidth, canvas.clientHeight];
     for (const { tag, at: spot } of stage === "dig" ? parts : plumbing.visible ? signs : names) {
       const p = spot.clone().project(camera);
-      const y = ((1 - p.y) / 2) * canvas.clientHeight;
+      let y = ((1 - p.y) / 2) * tall;
       const [w, h] = [tag.offsetWidth / 2 + 1, tag.offsetHeight / 2 + 1];
-      const side = canvas.clientWidth;
-      let x = ((p.x + 1) / 2) * side;
-      if (labels.dataset.show !== "rooms" && x > 0 && x < side) x = Math.min(Math.max(x, w + 6), side - w - 6); // whole on a narrow screen
-      const free = p.z < 1 && taken.every(([tx, ty, tw, th]) => Math.abs(x - tx) > w + tw || Math.abs(y - ty) > h + th);
+      let x = ((p.x + 1) / 2) * wide;
+      if (labels.dataset.show !== "rooms" && x > 0 && x < wide) x = Math.min(Math.max(x, w + 6), wide - w - 6); // whole on a narrow screen
+      const from = y;
+      for (const box of boxes) {
+        if (x + w < box.left || x - w > box.right || y + h < box.top || y - h > box.bottom) continue;
+        y = box.top + box.bottom > tall ? box.top - h - 3 : box.bottom + h + 3; // up from what lies below, down from what lies on top
+      }
+      const free = p.z < 1 && Math.abs(y - from) < 70 && taken.every(([tx, ty, tw, th]) => Math.abs(x - tx) > w + tw || Math.abs(y - ty) > h + th);
       if (free) taken.push([x, y, w, h]);
       tag.style.visibility = free ? "visible" : "hidden";
       tag.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
     }
+  };
+
+  /** Where the panels and the buttons lie, for the names to keep clear of. */
+  let boxes: DOMRect[] = [];
+  let low = 0; // how much of the window the buttons at the bottom take
+  const panels = [document.querySelector("header")!, ...["stages", "row", "dig", "legend"].map($)];
+  const measure = () => {
+    boxes = panels.map((panel) => panel.getBoundingClientRect()).filter((box) => box.width > 0);
+    low = innerHeight - Math.min(...["stages", "row"].map((id) => $(id).getBoundingClientRect()).filter((box) => box.top > innerHeight / 2).map((box) => box.top), innerHeight);
+    const [width, height] = [canvas.clientWidth, canvas.clientHeight];
+    camera.setViewOffset(width, height, 0, 0.42 * low, width, height); // the middle of the view is the middle of what the buttons leave free
+    moved = performance.now();
+  };
+  const watch = new ResizeObserver(measure);
+  for (const panel of [canvas, ...panels]) watch.observe(panel);
+
+  /** What the line at the top says: the size of the room you are in, or else what this stage is about. */
+  const facts = $("facts");
+  const describe = () => {
+    const { loft } = cabin;
+    const sitting = `${(cabin.inside - loft.floor).toFixed(2)} m from the floor to the ridge`;
+    let text = "";
+    if (version === "rooms" && !plumbing.visible) text = `${(2 * cabin.half * cabin.long).toFixed(0)} m² inside, on one floor.`;
+    else if (version === "hems") text = `Hems, ${(2 * cabin.half * (cabin.long - loft.from)).toFixed(0)} m², ${sitting}.`;
+    else if (version === "whole" && inCabin(camera.position)) {
+      const [x, t, h] = within(cabin, camera.position);
+      const room = cabin.rooms.find(({ ring }) => inside(ring, x, t));
+      if (h > loft.floor && t > loft.from) text = `Hems, ${sitting}: room to sit, not to stand.`;
+      else if (room) text = `${room.name}, ${area(room.ring).toFixed(1)} m², ${t < loft.from ? `${cabin.inside.toFixed(2)} m up to the ridge` : `${cabin.ceiling.toFixed(2)} m high`}.`;
+      else return; // in a doorway it says what it said
+    } else if (inStore(camera.position)) {
+      const [x, t] = within(storage, camera.position);
+      const [floor, tankRoom] = storage.areas;
+      text = x > storage.tank[0] && t < storage.tank[1] ? `Tank room, ${tankRoom.toFixed(1)} m².` : `Storage, ${floor.toFixed(0)} m², ${storage.height.toFixed(2)} m high at the back and ${storage.head.toFixed(2)} m by the doors.`;
+    } else if (stage === "new" && mover.walking && inside(deck, camera.position.x, camera.position.y) && camera.position.z > cabin.deck) text = `Deck, ${area(deck).toFixed(0)} m². The table stands where it stands today.`;
+    facts.classList.toggle("here", text !== "");
+    text ||= STAGES[stage].facts;
+    if (facts.textContent !== text) facts.textContent = text;
   };
 
   let settle = true; // after a jump the eye is adapted at once
@@ -425,11 +502,15 @@ async function start() {
   }
   const fetchStage = async (name: "today" | "dig"): Promise<Stage> => {
     const [picture, main] = [`${name}-above-near`, name === "today" ? "today-house" : "dig-pit"];
-    const [seen, painted_] = await Promise.all([store.picture(`${picture}-small`, sharp), store.picture(`${main}-small`, sharp), store.more(name)]);
+    const [seen, painted_, cover] = await Promise.all([store.picture(`${picture}-small`, sharp), store.picture(`${main}-small`, sharp), store.picture(`${name}-cover-small`, 1), store.more(name)]);
     maps.set(picture, seen).set(main, painted_);
     const group = new THREE.Group();
     group.visible = false;
-    const close_ = earthly(`${name}-ground-near`, soil(picture, model.stages[name].above));
+    const window_ = model.stages[name].above;
+    const own = soil(picture, window_);
+    const close_ = earthly(`${name}-ground-near`, own);
+    own.uniforms.cover.value = cover;
+    lands.set(name, { mesh: close_, land: own, window: window_, high: heights(renderer, close_, window_), cover });
     const thing = add(main, "outside", group);
     const windows = Object.keys(model.stages[name].shapes).filter(isPane).map(pane);
     group.add(close_, ...windows);
@@ -492,7 +573,6 @@ async function start() {
     next.group.visible = true;
     for (const [other, one] of switches) one.setAttribute("aria-pressed", String(other === name));
     $("title").textContent = STAGES[name].title;
-    $("facts").textContent = STAGES[name].facts;
     dig.hidden = name !== "dig";
     labels.hidden = name !== "dig";
     labels.dataset.show = name === "dig" ? "dig" : "rooms";
@@ -533,8 +613,10 @@ async function start() {
     const next = spot.version ?? "whole";
     if (next !== version) await show(next).catch(fail);
     see(spot.id === "pipes");
+    if (spot.id === "dig-in") choose("pit"); // from down there the rock that has to go would be all round your head
     const stand = spot.stand();
     if (spot.upright && canvas.clientWidth < canvas.clientHeight * 0.8) stand.wide = spot.upright;
+    if (spot.whole) stand.wide = (Math.atan((Math.tan((stand.wide * Math.PI) / 360) * innerHeight) / (innerHeight - 0.8 * low)) * 360) / Math.PI;
     mover.go(stand, seconds);
     if (!mover.flying) roomBefore = inCabin(stand.eye);
     if (!seconds) settle = true;
@@ -630,9 +712,11 @@ async function start() {
     rooms: { outside: 2.0, rooms: 7.0, store: 4.0 },
     store: { outside: 1.9, rooms: 3.2, store: 4.6 },
   };
+  let grown: ReturnType<typeof growth> | null = null; // the plants round your feet
   let last = performance.now();
   let slow = 0;
   let counted = 0;
+  let loading = true; // then it halts now and then, which says nothing about how fast the machine is
   let checked = performance.now();
   let moved = performance.now();
   const before = new THREE.Matrix4();
@@ -672,6 +756,17 @@ async function start() {
     eye.time.value = now / 1000;
 
     sortTrees();
+    if (indoors && !mirrorDone) reflect_();
+    if (grown) {
+      const here_ = lands.get(stage)!;
+      const { uniforms } = grown.material;
+      grown.visible = here_.cover !== null && camera.position.z < 45;
+      Object.assign(uniforms.near, { value: here_.land.uniforms.near.value });
+      Object.assign(uniforms.cover, { value: here_.cover });
+      Object.assign(uniforms.heights, { value: here_.high });
+      const [x0, y0, x1, y1] = here_.window;
+      uniforms.window.value.set(x0, y1, 1 / (x1 - x0), 1 / (y1 - y0));
+    }
     const mirrored = camera.position.z > 0.1 && !(indoors && within(cabin, camera.position)[1] > 5.8); // no sea from the back rooms
     if (mirrored) {
       virtual.position.set(camera.position.x, camera.position.y, -camera.position.z);
@@ -693,14 +788,18 @@ async function start() {
       bay.visible = true;
     }
     renderer.render(scene, camera);
+    describe();
     if (!labels.hidden) placeNames();
 
-    if (!busy) return;
+    if (!busy || loading) return;
     slow += seconds;
     if (++counted === 45) {
       if (slow / counted > 0.034 && ratio > 0.9) {
         ratio = Math.max(0.9, ratio * 0.8);
         resize();
+      } else if (slow / counted > 0.045 && grown) {
+        scene.remove(grown); // a slow machine does without the plants
+        grown = null;
       }
       slow = counted = 0;
     }
@@ -711,6 +810,7 @@ async function start() {
     const spot = wanted();
     if (spot) void goTo(spot);
   });
+  measure();
   await goTo(wanted() ?? spots[0], 0);
   Object.assign(eye.outside, { value: 1.32 });
   mover.update(0);
@@ -723,8 +823,14 @@ async function start() {
   } catch {
     /* some frames do not allow it */
   }
-  Object.assign(window, { cabin: { mover, spots, goTo, turnTo, choose, renderer, eye, settings, camera, model, draw, stage: () => stage } }); // for looking around from the console
+  Object.assign(window, { cabin: { mover, spots, goTo, turnTo, choose, renderer, scene, eye, settings, camera, model, draw, stage: () => stage } }); // for looking around from the console
 
+  // A phone can take the graphics card away from a page in the background. What was drawn into pictures then has to be drawn again.
+  canvas.addEventListener("webglcontextrestored", () => {
+    for (const one of lands.values()) one.high = heights(renderer, one.mesh, one.window);
+    mirrorDone = false;
+    moved = performance.now();
+  });
   // The small pictures are up. On a computer the sharp ones take their place one by one.
   const sharpen = async (names: string[]) => {
     for (const name of names) {
@@ -734,11 +840,26 @@ async function start() {
       for (const use of uses.get(name)!) use.value = texture;
       maps.set(name, texture);
       old.dispose();
+      if (name === "cabin-in") mirrorDone = false;
       moved = performance.now();
     }
   };
   const fine = !phone && renderer.capabilities.maxTextureSize >= 8192;
-  if (fine) await sharpen(["cabin-out", "yard-out", "above-near", "cabin-in", "site", "yard-in", "tub", "trees", "neighbour", "above-wide", "horizon"]);
+  /** What you only see from close by: the grain of every surface, and what grows on the ground. */
+  const dress = async () => {
+    const small = fine ? "" : "-small";
+    const [grains, tufts, cover] = await Promise.all([store.layers(`grain${small}`, sharp), store.picture(`plants${small}`, 1), store.picture("cover-small", 1)]);
+    shared.grains.value = grains;
+    lands.get("new")!.cover = land.uniforms.cover.value = cover;
+    const plants = growth(shared, tufts, model.plants!, phone);
+    await renderer.compileAsync(plants, camera, scene);
+    scene.add(plants);
+    grown = plants;
+    moved = performance.now();
+  };
+  if (fine) await sharpen(["cabin-out", "yard-out", "above-near"]);
+  if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without
+  if (fine) await sharpen(["cabin-in", "site", "yard-in", "tub", "trees", "neighbour", "above-wide", "horizon"]);
   document.documentElement.dataset.ready = fine ? "2" : "1";
   // Then the other stages, so that you can go back and forth between them without waiting.
   const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};
@@ -752,6 +873,7 @@ async function start() {
         console.error(error); // it is tried again when somebody asks for it
       }
     }
+  loading = false;
   document.documentElement.dataset.ready = "3";
 }
 

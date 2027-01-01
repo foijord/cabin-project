@@ -364,10 +364,11 @@ class OldCabin:
         rise = lambda y: up(y) - ROOF - 0.02
         self.slope("shed roof", [(x0, yr, zr), (x1, yr, zr), (x1, yn, zn), (WIDE - 0.05, yn, zn)])
         self.slope("shed roof", [(x0, ys, zs), (x1, ys, zs), (x1, yr, zr), (x0, yr, zr)])
-        for x, ends in ((x1 + 0.02, (ys, yn)), (x0 - 0.02, (ys, yr + 0.02))):
+        for x, ends, out in ((x1 + 0.04, (ys, yn), True), (x0 - 0.04, (ys, yr + 0.02), False)):
             for a, b in ((ends[0], yr), (yr, ends[1])):
                 if abs(b - a) > 0.1:
-                    self.f.beam("old shed barge", (x, a, up(a) - 0.20), (x, b, up(b) - 0.20), 0.045, 0.22, "plank")
+                    ring = [(x, a, up(a) - 0.20), (x, b, up(b) - 0.20), (x, b, up(b) + 0.025), (x, a, up(a) + 0.025)]
+                    self.solid("shed barge", ring if out else [ring[k] for k in (1, 0, 3, 2)], 0.045, "plank", True)
         wall, plinth, left, right = -13.20, 4.14, 4.10, 7.45
         self.box("shed plinth", left + 0.05, right + 0.1, wall - 0.05, -12.20, 3.30, plinth, "flags")
         doors = (4.33, 5.12), (6.17, 6.92)
@@ -428,16 +429,20 @@ class OldCabin:
         for k in range(1, 5):
             x, z = top + (foot - top) * (k - 0.5) / 4.2, DECK - (DECK - ground) * k / 5
             self.box("stair", x - 0.02, x + 0.24, y0 + 0.055, y1 - 0.055, z - 0.04, z, "terrace")
-        # the round table with its chairs, and the grill by the wall
+        self.garden_set((-1.82, 0.05))
+
+    def garden_set(self, grill):
+        """The round table with its chairs, and the grill. They move to the new deck, the table to the place where it stands today."""
         self.tube("garden table", [(-0.55, 2.35, 4.105), (-0.55, 2.35, 4.13)], 0.74, "table top", 48)
         self.tube("garden table", [(-0.55, 2.35, 4.03), (-0.55, 2.35, 4.115)], 0.79, "wicker", 48)
         self.tube("garden table", [(-0.55, 2.35, DECK), (-0.55, 2.35, 4.04)], 0.30, "wicker", 24)
         for x, y, turn in ((0.80, 2.80, 0.35), (0.05, 3.62, 1.12), (-1.20, 3.58, 2.05), (-1.95, 2.45, 3.05)):
             self.wicker_chair(x, y, turn)
-        self.box("grill", -2.12, -1.52, -0.22, 0.32, DECK + 0.10, 4.22, "black")
-        self.tube("grill lid", [(-2.12, 0.05, 4.26), (-1.52, 0.05, 4.26)], 0.26, "black")
-        for a, b in ((-2.55, -2.13), (-1.51, -1.10)):
-            self.box("grill shelf", a, b, -0.18, 0.28, 4.17, 4.21, "metal")
+        x, y = grill
+        self.box("grill", x - 0.30, x + 0.30, y - 0.27, y + 0.27, DECK + 0.10, 4.22, "black")
+        self.tube("grill lid", [(x - 0.30, y, 4.26), (x + 0.30, y, 4.26)], 0.26, "black")
+        for a, b in ((x - 0.73, x - 0.31), (x + 0.31, x + 0.72)):
+            self.box("grill shelf", a, b, y - 0.23, y + 0.23, 4.17, 4.21, "metal")
 
     def outside(self, line, off):
         """The same line, moved `off` metres outward."""

@@ -3,7 +3,7 @@
 blender -b SITE.blend --python-exit-code 3 --python blender/web_model.py -- --job cabin,site --out DIR
 
 SITE.blend comes from build_scene.py --variant new --save. Each job writes raw files into DIR; web_pack.py makes the
-files the page loads from them. Jobs: the names in GROUPS, and ground, above, trees and horizon. `stand` only writes
+files the page loads from them. Jobs: the names in GROUPS, and ground, above, cover, plants, trees and horizon. `stand` only writes
 down again where the trees and bushes stand, and keeps the pictures of them that are in DIR.
 
 The page also shows the place as it is today, and dug out. Those two scenes come from --variant existing and --variant dig,
@@ -21,6 +21,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -29,12 +30,13 @@ sys.path.insert(0, str(HERE))
 import digging  # noqa: E402
 import new_cabin  # noqa: E402
 import new_site  # noqa: E402
+import plant  # noqa: E402
 
 args = argparse.ArgumentParser()
 args.add_argument("--job", required=True)
 args.add_argument("--out", required=True)
 args.add_argument("--size", type=int, default=4096)
-args.add_argument("--samples", type=int, default=256)
+args.add_argument("--samples", type=int, default=768)
 args.add_argument("--stage", choices=["new", "today", "dig"], default="new", help="which of the three scenes this is")
 args.add_argument("--cpu", action="store_true", help="leave the graphics card alone")
 args = args.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -211,8 +213,8 @@ def tidy(obj):
     earth = np.empty(len(land.vertices) * 3, "f4")
     land.vertices.foreach_get("co", earth)
     earth = earth.reshape(-1, 3)
-    wide = int(np.argmax(np.diff(earth[:, 0]) < 0)) + 1  # the ground is a grid, row by row; every other point will do, set a little lower
-    earth = earth.reshape(-1, wide, 3)[::2, ::2] - (0, 0, 0.08)
+    wide = int(np.argmax(np.diff(earth[:, 0]) < 0)) + 1  # the ground is a grid, row by row; every other point will do, set lower, because the page has fewer points still
+    earth = earth.reshape(-1, wide, 3)[::2, ::2] - (0, 0, 0.25)
     count = np.arange(earth.shape[0] * earth.shape[1]).reshape(earth.shape[:2]) + len(points_)
     squares = np.stack([count[:-1, :-1], count[:-1, 1:], count[1:, 1:], count[1:, :-1]], -1).reshape(-1, 4)
     there, corners = np.zeros(len(land.vertices), bool), np.empty(len(land.loops), "i4")
@@ -232,7 +234,7 @@ def tidy(obj):
     chance = rng.random
     ways = np.random.default_rng(1).normal(size=(40000, 3))
     ways = [Vector(w) for w in ways / np.linalg.norm(ways, axis=1)[:, None]]
-    drop, flip = np.zeros(len(mesh.polygons), bool), []
+    drop = np.zeros(len(mesh.polygons), bool)
 
     def gets_out(spot, normal, turns=10):
         """Whether you come out under the sky, or in sight of the middle of a room."""
@@ -251,13 +253,12 @@ def tidy(obj):
             at, n = hit, facing if way.dot(facing) < 0 else -facing
         return False
 
-    for i in range(len(mesh.polygons)):
-        if not parts[i]:  # no wider than a line
-            drop[i] = True
-            continue
+    def look(i, least=16):
+        """How often you get out from the front and from the back of a face, with `least` tries before it counts as hidden."""
         numbers, areas = zip(*parts[i])
         front = back = tries = 0
-        while tries < 5 or (front == back and tries < 16):
+        most = max(least, min(400, sum(areas) / 0.004))  # so that a strip of a wall that shows beside a door is found too
+        while tries < 5 or (front == back and tries < 16) or (front == back == 0 and tries < most):
             a, b, c = (Vector(points_[v]) for v in shapes[rng.choices(numbers, areas)[0]])
             u, v = chance(), chance()
             if u + v > 1:
@@ -266,33 +267,91 @@ def tidy(obj):
             front += gets_out(spot, normal)
             back += gets_out(spot, -normal)
             tries += 1
-        if front == back == 0:
-            drop[i] = True
-        elif back > front:
-            flip.append(i)
-    for i in flip:
+        sure[i] = abs(front - back) / tries
+        return front, back
+
+    sure, turned = np.zeros(len(mesh.polygons)), np.zeros(len(mesh.polygons), bool)
+    for i in range(len(mesh.polygons)):
+        front, back = look(i) if parts[i] else (0, 0)  # none: no wider than a line
+        drop[i], turned[i] = front == back == 0, back > front
+    # Under a stair or in a corner it takes long to find the way out. So where a hidden face lies against one that is seen, it gets more tries, and then those next to it.
+    beside = {}
+    for face in mesh.polygons:
+        for key in face.edge_keys:
+            beside.setdefault(key, []).append(face.index)
+    edge_of = [face.edge_keys for face in mesh.polygons]
+    tried, found = set(), 0
+    for _ in range(6):
+        again = {i for i in np.flatnonzero(drop).tolist() if i not in tried and parts[i] and any(not drop[j] for key in edge_of[i] for j in beside[key])}
+        tried |= again
+        for i in again:
+            front, back = look(i, 120)
+            if front or back:
+                drop[i], turned[i] = False, back > front
+                found += 1
+    # And where it is not clear which side is seen, as on crushed stone under a stair, a face goes with those it is joined to.
+    ring = [list(zip(face.vertices, [*face.vertices[1:], face.vertices[0]])) for face in mesh.polygons]
+    way = [set(edges) for edges in ring]
+    open_, settled = [i for i in np.flatnonzero(~drop).tolist() if sure[i] < 0.7], set(np.flatnonzero(sure >= 0.7).tolist())
+    for _ in range(12):
+        votes = {}
+        for i in open_:
+            for a, b in ring[i]:
+                for j in beside[(min(a, b), max(a, b))]:
+                    if j != i and j in settled and not drop[j]:
+                        votes[i] = votes.get(i, 0) + (1 if turned[j] ^ ((a, b) in way[j]) else -1)  # two faces that look the same way go along their common edge in opposite directions
+        for i, vote in votes.items():
+            if vote:
+                turned[i] = vote > 0
+                settled.add(i)
+        open_ = [i for i in open_ if i not in settled]
+    # A stone or a bowl has its outside out, whatever was found for a single face of it, and no small face goes missing between others that stay.
+    shell = bmesh.new()
+    shell.from_mesh(mesh)
+    number = shell.faces.layers.int.new("number")  # which face of `mesh` it is, whatever happens to the others
+    for face in shell.faces:
+        face[number] = face.index
+    for part in closed_shapes(shell):
+        if len(part) < 50:
+            continue
+        was = {face[number]: face.normal.copy() for face in part}
+        bmesh.ops.recalc_face_normals(shell, faces=part)
+        small = 0.02 * sum(face.calc_area() for face in part)
+        for face in part:
+            turned[face[number]] = face.normal.dot(was[face[number]]) < 0
+        for _ in range(3):
+            for face in part:
+                if drop[face[number]] and face.calc_area() < small and sum(not drop[other[number]] for edge_ in face.edges for other in edge_.link_faces) >= 2:
+                    drop[face[number]] = False
+    shell.free()
+    for i in np.flatnonzero(turned).tolist():
         mesh.polygons[i].flip()
     split(obj, drop, "hidden faces") and bpy.data.objects.remove(bpy.data.objects["hidden faces"])
-    print(f"  {obj.name}: {drop.sum()} of {len(drop)} faces hidden, {len(flip)} turned, {time.time() - started:.0f} s")
+    print(f"  {obj.name}: {drop.sum()} of {len(drop)} faces hidden, {found} found on second sight, {turned.sum()} turned, {time.time() - started:.0f} s")
     # a check: a closed shape, such as a stone, should now face outward, so that what it encloses counts as positive
     shell = bmesh.new()
     shell.from_mesh(mesh)
-    left, wrong, closed = set(shell.faces), 0, 0
+    inside_out = [sum(f.calc_center_median().dot(f.normal) * f.calc_area() for f in part) < 0 for part in closed_shapes(shell)]
+    shell.free()
+    print(f"  {obj.name}: {len(inside_out)} closed shapes, {sum(inside_out)} of them inside out")
+
+
+def closed_shapes(mesh):
+    """The faces of every shape without a hole, as lists. Points in the same place count as one, such as the many that meet at the top of a stone; `mesh` is changed for that."""
+    bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=1e-5)
+    left = set(mesh.faces)
     while left:
         part, queue = [], [left.pop()]
         while queue:
             face = queue.pop()
             part.append(face)
-            for edge in face.edges:
-                for other in edge.link_faces:
+            for edge_ in face.edges:
+                for other in edge_.link_faces:
                     if other in left:
                         left.remove(other)
                         queue.append(other)
         if all(len(e.link_faces) == 2 for f in part for e in f.edges):
-            closed += 1
-            wrong += sum(f.calc_center_median().dot(f.normal) * f.calc_area() for f in part) < 0
-    shell.free()
-    print(f"  {obj.name}: {closed} closed shapes, {wrong} of them inside out")
+            yield part
 
 
 def unfold(obj, size):
@@ -307,7 +366,8 @@ def unfold(obj, size):
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(50), margin_method="FRACTION", rotate_method="AXIS_ALIGNED", island_margin=0.0, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    wide = 72 if obj.name.startswith(("cabin", "hems", "rooms", "yard-in")) else 50  # furniture keeps its rounded edges in one piece with its sides
+    bpy.ops.uv.smart_project(angle_limit=math.radians(wide), margin_method="FRACTION", rotate_method="AXIS_ALIGNED", island_margin=0.0, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.average_islands_scale()
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -349,13 +409,33 @@ def paint(obj, kind, size, samples, what):
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.bake(type="EMIT" if kind == "glow" else "DIFFUSE", pass_filter=what, uv_layer="bake", margin=10, margin_type="EXTEND", use_clear=True)
+    bpy.ops.object.bake(type="EMIT" if kind == "glow" else "DIFFUSE", pass_filter=what, uv_layer="bake", margin=20 if kind == "colour" else 10, margin_type="EXTEND", use_clear=True)
     print(f"  {obj.name}: {kind} painted, {time.time() - started:.0f} s")
     return image
 
 
-def smooth(image):
-    """Take the grain out of the light."""
+def pieces_of(obj, size):
+    """A picture with a colour of its own for every piece of the surface, so that smooth() can tell where one ends and the next begins."""
+    mesh = obj.data
+    uv = np.empty(len(mesh.loops) * 2, "f4")
+    mesh.uv_layers["bake"].uv.foreach_get("vector", uv)
+    uv = uv.reshape(-1, 2) * size
+    starts, totals = (np.empty(len(mesh.polygons), "i4") for _ in range(2))
+    mesh.polygons.foreach_get("loop_start", starts)
+    mesh.polygons.foreach_get("loop_total", totals)
+    picture_, rng = np.ones((size, size, 4), "f4"), np.random.default_rng(3)
+    for island in mesh_linked_uv_islands(mesh):
+        spots = uv[np.concatenate([np.arange(starts[k], starts[k] + totals[k]) for k in island])]
+        (x0, y0), (x1, y1) = np.floor(spots.min(0) - 1).clip(0).astype(int), np.ceil(spots.max(0) + 1).astype(int)
+        picture_[y0:y1, x0:x1, :3] = rng.uniform(0.15, 0.95, 3)
+    image = bpy.data.images.new(f"{obj.name} pieces", size, size, float_buffer=True, alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(picture_.ravel())
+    return image
+
+
+def smooth(image, guide):
+    """Take the grain out of the light. `guide` shows where the pieces of the surface are."""
     room = bpy.data.scenes.new("smooth")
     room.camera = bpy.data.objects.new("smooth camera", bpy.data.cameras.new("smooth camera"))
     room.collection.objects.link(room.camera)
@@ -366,10 +446,11 @@ def smooth(image):
     room.use_nodes = True
     tree = room.node_tree
     tree.nodes.clear()
-    source, clean, end = (tree.nodes.new(f"CompositorNode{n}") for n in ("Image", "Denoise", "Composite"))
-    source.image = image
+    source, pieces, clean, end = (tree.nodes.new(f"CompositorNode{n}") for n in ("Image", "Image", "Denoise", "Composite"))
+    source.image, pieces.image = image, guide
     clean.use_hdr = True
-    tree.links.new(source.outputs[0], clean.inputs[0])
+    tree.links.new(source.outputs[0], clean.inputs["Image"])
+    tree.links.new(pieces.outputs[0], clean.inputs["Albedo"])
     tree.links.new(clean.outputs[0], end.inputs[0])
     room.render.image_settings.file_format, room.render.image_settings.color_depth = "OPEN_EXR", "32"
     room.render.filepath = str(OUT / f"{image.name.replace(' ', '-')}-smooth.exr")
@@ -378,6 +459,49 @@ def smooth(image):
     done.colorspace_settings.name = "Non-Color"
     out = pixels(done)[..., :3].copy()
     Path(room.render.filepath).unlink()
+    return out
+
+
+def halved(a):
+    """Half the size, every point the middle of four."""
+    return (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
+
+
+# what the page shows from close by, when the picture gets coarse: see grain.py. The number is kept with every corner.
+GRAIN = {"wood": 1, "painted": 2, "rock": 3, "gravel": 4, "cloth": 5, "felt": 6, "cast": 7}
+MADE_OF = {**dict.fromkeys(("old planks", "grey boards", "weathered", "deck", "terrace", "slats", "oak", "pine", "wood", "plank", "tub"), "wood"),
+           **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate"), "painted"),
+           **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock"), "rock"), "gravel": "gravel", "concrete": "cast", "fibre cement": "cast",
+           **dict.fromkeys(("sofa", "linen", "duvet", "rug", "curtain", "old curtain", "cushion"), "cloth"), **dict.fromkeys(("felt", "old felt", "shingle", "tiles"), "felt")}
+LEVEL_BOARDS = ("white boards", "slats", "white wall")  # their joints run along the first side of a surface, not up from it
+
+
+def grain(mesh):
+    """For every face the way its grain runs, and what kind it is. Boards know it from how they are laid, furniture is taken to be sawn along its longest side."""
+    names = [m.name if m else "" for m in mesh.materials]
+    laid = mesh.uv_layers.get("uv")
+    out = np.zeros((len(mesh.polygons), 4), "f4")
+    out[:, 2] = 1
+    for face in mesh.polygons:
+        name = names[face.material_index]
+        kind = MADE_OF.get(name)
+        if not kind:
+            continue
+        out[face.index, 3] = GRAIN[kind]
+        if kind not in ("wood", "painted"):
+            continue
+        spots, way = [mesh.vertices[v].co for v in face.vertices], None
+        if laid and name != "wood":
+            (a, b, c), (p, q, r) = spots[:3], (laid.data[i].uv for i in face.loop_indices[:3])
+            (u1, v1), (u2, v2) = q - p, r - p
+            det = u1 * v2 - u2 * v1
+            if abs(det) > 1e-7:
+                way = ((c - a) * v1 - (b - a) * v2) / -det if name in LEVEL_BOARDS else ((c - a) * u1 - (b - a) * u2) / det
+        if way is None or way.length < 1e-6:
+            way = max((b - a for a, b in zip(spots, spots[1:] + spots[:1])), key=lambda e: e.length)
+        if way.length > 1e-6:
+            way = way.normalized()
+            out[face.index, :3] = way if (abs(way.z) > 0.7 and way.z > 0) or (abs(way.z) <= 0.7 and way.x > 0) else -way
     return out
 
 
@@ -395,7 +519,9 @@ def shape(obj, uv=True, normal=False):
     if uv:
         spot = np.empty(len(mesh.loops) * 2, "f4")
         mesh.uv_layers["bake"].uv.foreach_get("vector", spot)
-        columns.append(spot.reshape(-1, 2)[corner])
+        owner = np.empty(len(mesh.loop_triangles), "i4")
+        mesh.loop_triangles.foreach_get("polygon_index", owner)
+        columns += [spot.reshape(-1, 2)[corner], np.round(np.repeat(grain(mesh)[owner], 3, axis=0), 2)]
     if normal:
         faces = np.empty(len(mesh.loop_triangles) * 3, "f4")
         mesh.loop_triangles.foreach_get("normal", faces)
@@ -415,7 +541,7 @@ def bake_group(name):
         GROUND[0].modifiers.remove(modifier)
     size = args.size // {"neighbour": 4, "tub": 2}.get(name, 1)
     one = join(name, objects)
-    for kind, materials in (("clear", SEE_THROUGH), ("dark", DARK_GLASS if version in ("whole", "old") and name != "cabin" else ())):
+    for kind, materials in (("clear", SEE_THROUGH), ("dark", DARK_GLASS if version in ("whole", "old") and name != "cabin" else ()), ("mirror", ("mirror",) if name == "cabin" else ())):
         slots = np.empty(len(one.data.polygons), "i4")
         one.data.polygons.foreach_get("material_index", slots)
         pane = split(one, np.isin(np.array([m.name if m else "" for m in one.data.materials])[slots], materials), f"{name} {kind} glass")
@@ -448,11 +574,12 @@ def bake_group(name):
     for piece, size in sizes.items():
         for obj in everything:
             obj.hide_render = obj != piece
-        colour = pixels(paint(piece, "colour", size, 6, {"COLOR"}))[..., :3].astype("f2")
+        colour = halved(pixels(paint(piece, "colour", size * 2, 6, {"COLOR"}))[..., :3]).astype("f2")  # painted twice as fine, or a joint between two boards comes out as a row of dots
         glow = pixels(paint(piece, "glow", size // 2, 2, {"EMIT"}))[..., :3].astype("f2")
         for obj in everything:
             obj.hide_render = False
-        light = smooth(paint(piece, "light", size // 2, args.samples, {"DIRECT", "INDIRECT"})).astype("f2")
+        fine, samples = (size, args.samples // 2) if piece.name == "cabin-in" else (size // 2, args.samples)  # in the rooms you come closest
+        light = smooth(paint(piece, "light", fine, samples, {"DIRECT", "INDIRECT"}), pieces_of(piece, fine)).astype("f2")
         np.savez(OUT / f"{piece.name}.npz", colour=colour, light=light, glow=glow, **shape(piece))
         print(f"PIECE {piece.name} {len(piece.data.polygons)} faces, {time.time() - started:.0f} s")
 
@@ -549,18 +676,100 @@ def above(names=("near", "wide")):
         if obj.type == "MESH" and obj not in GROUND + parts.get("pit", []):
             obj.visible_camera = False
     WATER.hide_render = True
-    camera = scene.camera
-    camera.data.type, camera.data.clip_start, camera.data.clip_end = "ORTHO", 1, 400
-    camera.rotation_euler = (0, 0, 0)
     for name in names:
-        x0, y0, x1, y1, fine, samples = ABOVE[name]
+        *window, fine, samples = ABOVE[name]
         if name == "wide":  # too far away to see blades of grass; web_pack.py matches the colour to the near picture
             for obj in GROUND:
                 obj.modifiers.clear()
-        camera.location, camera.data.ortho_scale = ((x0 + x1) / 2, (y0 + y1) / 2, 150), max(x1 - x0, y1 - y0)
-        light = picture(f"{MARK}above-{name}", round((x1 - x0) * fine), round((y1 - y0) * fine), samples)[..., :3]
-        np.savez(OUT / f"{MARK}above-{name}.npz", light=light.astype("f2"), window=np.array([x0, y0, x1, y1]))
+        light = picture(f"{MARK}above-{name}", *look_down(window, fine), samples)[..., :3]
+        np.savez(OUT / f"{MARK}above-{name}.npz", light=light.astype("f2"), window=np.array(window))
         print(f"PIECE {MARK}above-{name} {light.shape}, {time.time() - started:.0f} s")
+
+
+def look_down(window, fine):
+    """The camera straight above x0, y0, x1, y1. How many pixels wide and tall that is."""
+    (x0, y0, x1, y1), camera = window, scene.camera
+    camera.data.type, camera.data.clip_start, camera.data.clip_end = "ORTHO", 1, 400
+    camera.rotation_euler, camera.location = (0, 0, 0), ((x0 + x1) / 2, (y0 + y1) / 2, 150)
+    camera.data.ortho_scale = max(x1 - x0, y1 - y0)
+    return round((x1 - x0) * fine), round((y1 - y0) * fine)
+
+
+def cover():
+    """What lies on the ground near the cabin: lawn in red, heath in green, crushed stone in blue. Half as strong where something stands or lies on it, so that nothing grows there."""
+    stage({"new": "whole", "today": "old", "dig": "pit"}[args.stage])
+    use_gpu(16)
+    for obj in GROUND:
+        obj.modifiers.clear()
+    tree = GROUND[0].data.materials[0].node_tree
+    green, lawn, road, seabed = (tree.nodes[f"share of {name}"].outputs["Result"] for name in ("green", "lawn", "road", "seabed"))
+    left, parts_ = 1.0, []
+    for share in (seabed, road, lawn, green):  # the first of them lies on top
+        parts_.append(_math(tree, "MULTIPLY", share, left))
+        left = _math(tree, "MULTIPLY", _math(tree, "SUBTRACT", 1.0, share), left)
+    join_, glow = tree.nodes.new("ShaderNodeCombineColor"), tree.nodes.new("ShaderNodeEmission")
+    for slot, part in zip(join_.inputs, (parts_[2], parts_[3], parts_[1])):
+        tree.links.new(part, slot)
+    tree.links.new(join_.outputs[0], glow.inputs["Color"])
+    tree.links.new(glow.outputs[0], tree.nodes["Material Output"].inputs["Surface"])
+    *window, _, _ = ABOVE["near"]
+    size, seen = look_down(window, 16), []
+    for free in (False, True):
+        for obj in scene.objects:
+            if obj in TREES or obj in (WATER, FAR):
+                obj.hide_render = True
+            elif obj.type == "MESH" and obj not in GROUND:
+                obj.visible_camera, obj.is_holdout = free, True
+        seen.append(picture(f"{MARK}cover", *size, 16, alpha=True)[..., :3].clip(0, 1))
+    seen = (seen[0] + np.minimum(*seen)) / 2
+    np.savez(OUT / f"{MARK}cover.npz", seen=seen.astype("f2"))
+    print(f"PIECE {MARK}cover {seen.shape}, lawn {(seen[..., 0] > 0.75).mean():.2f}, heath {(seen[..., 1] > 0.75).mean():.2f}, crushed stone {(seen[..., 2] > 0.3).mean():.2f}, {time.time() - started:.0f} s")
+
+
+def _math(tree, op, a, b):
+    made = tree.nodes.new("ShaderNodeMath")
+    made.operation = op
+    for slot, value in zip(made.inputs, (a, b)):
+        if isinstance(value, float):
+            slot.default_value = value
+        else:
+            tree.links.new(value, slot)
+    return made.outputs[0]
+
+
+# what grows round your feet: which plant, how many of them in how wide and deep a row, and how wide and high the picture is
+PLANTS = [("lawn0", 5, 0.025, 0.03, 0.20, 0.075), ("lawn1", 4, 0.02, 0.03, 0.19, 0.075), ("lawn2", 5, 0.03, 0.03, 0.21, 0.075),
+          ("long grass", 3, 0.14, 0.10, 0.70, 0.42), ("long grass", 2, 0.08, 0.06, 0.60, 0.42), ("bilberry bush", 3, 0.11, 0.07, 0.82, 0.41), ("bilberry bush", 2, 0.06, 0.05, 0.70, 0.41), ("heather bush", 3, 0.10, 0.07, 0.74, 0.38)]
+
+
+def plants():
+    """Tufts of grass and heath from the side, for the page to put up round your feet."""
+    use_gpu(96)
+    for obj in scene.objects:
+        if obj.type == "MESH":
+            obj.hide_render = True
+    scene.objects["sun"].data.angle = math.radians(25)
+    camera, chance, sheet = scene.camera, random.Random(4), []
+    camera.data.type, camera.data.clip_start, camera.data.clip_end = "ORTHO", 0.1, 50
+    size = 512
+    for kind, count, wide, deep, across_, high in PLANTS:
+        made = []
+        for _ in range(count):
+            obj = bpy.data.objects.new("one tuft", plant.bush(kind, chance) if "bush" in kind else bpy.data.objects[kind].data)
+            obj.location, obj.rotation_euler, obj.scale = (chance.uniform(-wide, wide), chance.uniform(-deep, deep), 500), (0, 0, chance.uniform(0, 6.28)), [chance.uniform(0.8, 1.05)] * 3
+            scene.collection.objects.link(obj)
+            made.append(obj)
+        tilt = math.radians(8)
+        camera.location = (0, -10 * math.cos(tilt), 500 + high / 2 + 10 * math.sin(tilt))
+        camera.rotation_euler = (math.pi / 2 - tilt, 0, 0)
+        camera.data.ortho_scale = across_
+        scene.render.pixel_aspect_x = across_ / high  # every kind fills its square, whatever its shape
+        seen = picture("one plant", 2 * size, 2 * size, 96, alpha=True)
+        sheet.append((seen[::2, ::2] + seen[1::2, ::2] + seen[::2, 1::2] + seen[1::2, 1::2]) / 4)
+        for obj in made:
+            bpy.data.objects.remove(obj)
+    np.savez(OUT / "plants.npz", sheet=np.concatenate(sheet, 1).astype("f2"), sizes=np.array([p[-2:] for p in PLANTS], "f4"))
+    print(f"PIECE plants {len(sheet)} kinds, {time.time() - started:.0f} s")
 
 
 def write_list():
@@ -668,5 +877,5 @@ def horizon():
 
 
 for job in args.job.split(","):
-    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "list": write_list, "horizon": horizon}.get(job, lambda: bake_group(job))()
+    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "list": write_list, "horizon": horizon, "cover": cover, "plants": plants}.get(job, lambda: bake_group(job))()
 print(f"DONE {args.job} {time.time() - started:.0f} s")

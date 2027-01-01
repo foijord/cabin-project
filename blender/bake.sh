@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes everything the page cabin.html shows from the model, one Blender at a time: the place today, the groundwork and the new cabin.
 #
-#   blender/bake.sh DIR                       everything, more than half an hour on a fast NVIDIA card
+#   blender/bake.sh DIR                       everything, the better part of an hour on a fast NVIDIA card
 #   blender/bake.sh DIR scenes lists new:yard only these steps, for instance after a small change; scene:dig is one scene alone
 #
 # DIR keeps the raw files (about 2 GB) between runs. `outdoors` is short for all that a change of the ground, the deck or the
@@ -9,8 +9,8 @@
 cd "$(dirname "$0")/.." || exit 1
 D=$(realpath -m "$1"); shift; mkdir -p "$D/raw"
 exec 9> "$D/busy"; flock -n 9 || { echo "another bake is working in $D"; exit 1; } # two at once would write to the same files
-OUTDOORS="scenes lists new:ground today:ground dig:ground new:stand today:stand dig:stand dig:pit today:house new:tub new:site new:yard today:above-near dig:above-near new:above-near new:above-wide"
-[ $# = 0 ] && set -- $OUTDOORS new:cabin new:rooms new:hems new:neighbour new:horizon new:trees
+OUTDOORS="scenes lists new:ground today:ground dig:ground new:cover today:cover dig:cover new:stand today:stand dig:stand dig:pit today:house new:tub new:site new:yard today:above-near dig:above-near new:above-near new:above-wide"
+[ $# = 0 ] && set -- $OUTDOORS new:cabin new:rooms new:hems new:neighbour new:horizon new:trees new:plants
 failed=0
 run() { # NAME LOG COMMAND...
   local name=$1 log=$2; shift 2

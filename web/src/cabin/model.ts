@@ -1,5 +1,6 @@
 /** Fetches the model made by blender/web_model.py and blender/web_pack.py. Metres, x east, y north, z up from the sea. */
 import * as THREE from "three";
+import { gunzipSync } from "three/examples/jsm/libs/fflate.module.js";
 
 export interface Axes {
   origin: [number, number];
@@ -28,8 +29,8 @@ export interface Model {
   /** What the page calls a file: the name it has, which changes with what is in it, and its size. */
   files: Record<string, [name: string, size: number]>;
   shapes: Record<string, Shape>;
-  cabin: Axes & { deck: number; half: number; long: number; wall: number; loft: { from: number; floor: number }; slope: number; ridge: number; ceiling: number; rooms: Room[]; light?: number[] };
-  storage: Axes & { walls: [number, number, number, number]; wall: number; height: number };
+  cabin: Axes & { deck: number; half: number; long: number; wall: number; loft: { from: number; floor: number }; slope: number; ridge: number; ceiling: number; inside: number; rooms: Room[]; light?: number[] };
+  storage: Axes & { walls: [number, number, number, number]; wall: number; height: number; head: number; areas: [storage: number, tankRoom: number]; tank: [number, number] };
   /** Pipes as lines of points, with how thick they are drawn, and the eight corners of the sewage tank. */
   pipes: { kind: string; thick: number; run: number[][] }[];
   tank: number[][];
@@ -42,6 +43,8 @@ export interface Model {
   trees: { turns: number; kinds: [number, number, number, number][]; stand: number[][] };
   /** The place as it is today, and dug out: the shapes that are only there, in a file of their own, and what the picture of the ground covers. */
   stages: Record<string, { shapes: Record<string, Shape>; above: number[] }>;
+  /** How wide and high the pictures of the plants are, in metres. */
+  plants?: [number, number][];
   /** Cubic metres to dig and to fill, the deepest point, the area of the pit, lorry loads, and how much soil is taken to lie on the rock. */
   dig?: { rock: number; soil: number; fill: number; deepest: number; area: number; loads: number; soilDepth: number; thickest: number; parts: { name: string; rock: number; soil: number; fill: number; deepest: number; at: number[] }[] };
   /** The new cabin as a few lines. */
@@ -49,6 +52,42 @@ export interface Model {
 }
 
 const folder = new URL("cabin/", document.baseURI);
+
+/** Puts numbers back in order that were packed column by column, each as what it differs from the one above it, with low and high bytes apart. See folded() in web_pack.py. */
+function unfold(data: ArrayBuffer, at: number, rows: number, columns: number, bytes: number) {
+  const size = rows * columns * bytes;
+  const packed = new Uint8Array(data.slice(at, at + size));
+  const out = new Uint8Array(data, at, size);
+  for (let c = 0; c < columns; c++) {
+    let sum = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let b = 0, k = c * bytes * rows + r, scale = 1; b < bytes; b++, k += rows, scale *= 256) sum += packed[k] * scale;
+      if (bytes === 4) sum >>>= 0;
+      else sum &= bytes === 2 ? 0xffff : 0xff;
+      for (let b = 0, k = (r * columns + c) * bytes; b < bytes; b++) out[k + b] = (sum >>> (8 * b)) & 0xff;
+    }
+  }
+}
+
+/** Which way the grain runs at every corner, and what kind of surface it is, from the fourth number of each point. See grain_code in web_pack.py. */
+function grainOf(places: Uint16Array): Int8Array {
+  const out = new Int8Array(places.length);
+  for (let i = 3; i < places.length; i += 4) {
+    const code = places[i];
+    if (!code) continue;
+    const rest = code & 8191;
+    const u = (Math.floor(rest / 127) - 31) / 31;
+    const v = ((rest % 127) - 63) / 63;
+    const [x, y] = [(u + v) / 2, (u - v) / 2];
+    const z = Math.max(0, 1 - Math.abs(x) - Math.abs(y));
+    const long = Math.hypot(x, y, z);
+    out[i - 3] = Math.round((x / long) * 127);
+    out[i - 2] = Math.round((y / long) * 127);
+    out[i - 1] = Math.round((z / long) * 127);
+    out[i] = code >> 13;
+  }
+  return out;
+}
 
 export class Store {
   model!: Model;
@@ -61,12 +100,24 @@ export class Store {
     this.model = await (await this.ask("model.json", "no-cache")).json(); // always asked for again, so that it names the files of the newest version
     const size = (name: string) => this.model.files[name][1];
     this.want = [...first.map((n) => `${n}.webp`), "shapes.bin"].reduce((sum, name) => sum + size(name), 0);
-    this.shapes.set("", await this.bytes("shapes.bin"));
+    this.shapes.set("", this.unpack(await this.bytes("shapes.bin"), this.model.shapes));
   }
 
   /** The shapes of one more stage. */
   async more(stage: string) {
-    if (!this.shapes.has(stage)) this.shapes.set(stage, await this.bytes(`shapes-${stage}.bin`));
+    if (!this.shapes.has(stage)) this.shapes.set(stage, this.unpack(await this.bytes(`shapes-${stage}.bin`), this.model.stages[stage].shapes));
+  }
+
+  private unpack(zipped: ArrayBuffer, shapes: Record<string, Shape>): ArrayBuffer {
+    const open = gunzipSync(new Uint8Array(zipped));
+    const data = open.buffer.slice(open.byteOffset, open.byteOffset + open.byteLength) as ArrayBuffer;
+    for (const s of Object.values(shapes)) {
+      unfold(data, s.place, s.points, 4, 2);
+      if (s.uv !== undefined) unfold(data, s.uv, s.points, 2, 2);
+      if (s.normal !== undefined) unfold(data, s.normal, s.points, 4, 1);
+      unfold(data, s.index, s.corners, 1, s.wide ? 4 : 2);
+    }
+    return data;
   }
 
   private find(name: string): [Shape, ArrayBuffer] {
@@ -118,18 +169,44 @@ export class Store {
     return all.buffer;
   }
 
-  async picture(name: string, sharp: number): Promise<THREE.Texture> {
+  private async image(name: string): Promise<HTMLImageElement> {
     const address = URL.createObjectURL(new Blob([await this.bytes(`${name}.webp`)], { type: "image/webp" }));
     const image = new Image();
     image.src = address;
     await image.decode();
-    const texture = new THREE.Texture(image);
+    URL.revokeObjectURL(address); // the picture is decoded: the address has done its work
+    return image;
+  }
+
+  /** Grey pictures one under the other in a file, each to be laid out over and over again. */
+  async layers(name: string, sharp: number): Promise<THREE.DataArrayTexture> {
+    const image = await this.image(name);
+    const [side, count] = [image.width, image.height / image.width];
+    const paper = Object.assign(document.createElement("canvas"), { width: side, height: side }).getContext("2d", { willReadFrequently: true })!;
+    const grey = new Uint8Array(side * side * count);
+    for (let k = 0; k < count; k++) {
+      paper.drawImage(image, 0, -k * side);
+      const { data } = paper.getImageData(0, 0, side, side);
+      for (let i = 0, at = k * side * side; i < side * side; i++) grey[at + i] = data[4 * i];
+    }
+    const texture = new THREE.DataArrayTexture(grey, side, side, count);
+    texture.format = THREE.RedFormat;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = sharp;
+    texture.needsUpdate = true;
+    return texture;
+  }
+
+  async picture(name: string, sharp: number): Promise<THREE.Texture> {
+    const texture = new THREE.Texture(await this.image(name));
     texture.colorSpace = THREE.NoColorSpace;
     texture.flipY = false;
     texture.anisotropy = sharp;
     if (name.includes("above-")) texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping; // the ground reaches a little further than its picture
     texture.needsUpdate = true;
-    URL.revokeObjectURL(address); // the picture is decoded: the address has done its work
     return texture;
   }
 
@@ -137,7 +214,10 @@ export class Store {
     const [s, data] = this.find(name);
     const made = new THREE.BufferGeometry();
     made.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(data, s.place, s.points * 4), 4, true));
-    if (s.uv !== undefined) made.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(data, s.uv, s.points * 2), 2, true));
+    if (s.uv !== undefined) {
+      made.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(data, s.uv, s.points * 2), 2, true));
+      made.setAttribute("grain", new THREE.BufferAttribute(grainOf(new Uint16Array(data, s.place, s.points * 4)), 4));
+    }
     if (s.normal !== undefined) made.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(data, s.normal, s.points * 4), 4, true));
     made.setIndex(new THREE.BufferAttribute(s.wide ? new Uint32Array(data, s.index, s.corners) : new Uint16Array(data, s.index, s.corners), 1));
     return made;
@@ -238,6 +318,11 @@ export function within(axes: Axes, p: THREE.Vector3): [number, number, number] {
   const dx = p.x - axes.origin[0];
   const dy = p.y - axes.origin[1];
   return [dx * axes.across[0] + dy * axes.across[1], dx * axes.inland[0] + dy * axes.inland[1], p.z - axes.floor];
+}
+
+/** How many square metres a ring of corners holds. */
+export function area(ring: [number, number][]): number {
+  return Math.abs(ring.reduce((sum, [x, y], i) => sum + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0)) / 2;
 }
 
 export function inside(ring: [number, number][], x: number, y: number): boolean {

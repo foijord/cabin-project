@@ -106,6 +106,8 @@ Photo models added on 8 November 2026 sit on this same DTM. They use OpenStreetM
 - **Zoning or regulation.** No plan map is used.
 - **Commercial satellite imagery.** None.
 
+- **Photographs as textures.** None on the page `cabin.html`. The fine grain of wood, rock, crushed stone, grass and cloth is drawn by [`blender/grain.py`](../blender/grain.py), and the grass, bilberry and heather round your feet are built by [`blender/plant.py`](../blender/plant.py). Only the trees are built from pictures, see the credits in [blender/README.md](../blender/README.md#credits).
+
 ## Orientation
 
 The GeoTIFF is north-up. In the scene file, local x is metres east and local z is metres north. Those file coordinates are not swapped.

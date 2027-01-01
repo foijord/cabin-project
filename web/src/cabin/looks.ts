@@ -14,9 +14,13 @@ export const eye = {
 };
 export type Brightness = "outside" | "rooms" | "store" | "open";
 
-const SHOW = /* glsl */ `
-uniform float brightness, gain, mirror;
+/** From what is stored in a picture to light. */
+export const LIGHT = /* glsl */ `
 vec3 lightIn(vec3 t, float gain) { vec3 x = t * t; return x / (max(vec3(0.004), 1.0 - x) * gain); }
+`;
+/** From light to what the screen shows. */
+export const SCREEN = LIGHT + /* glsl */ `
+uniform float brightness, mirror;
 vec3 neutral(vec3 c) {
   float low = min(c.r, min(c.g, c.b));
   c -= low < 0.08 ? low - 6.25 * low * low : 0.04;
@@ -37,6 +41,22 @@ vec4 give(vec3 c, float a) {
   if (mirror < 0.5) return vec4(show(c), a);
   vec3 x = max(c, 0.0) * 2.0;
   return vec4(sqrt(x / (1.0 + x)), a);
+}
+`;
+const SHOW = SCREEN + "uniform float gain;";
+
+/** The finest detail of a surface, laid over its picture where you are so close that the picture gets coarse. It says how much lighter or darker a spot is than what is round it, so from further away it is 1. */
+const GRAIN = /* glsl */ `
+uniform highp sampler2DArray grains;
+const float SQUARE[6] = float[6](0.9, 1.1, 0.75, 0.8, 0.55, 0.30); // metres that a layer covers: lawn, heath, crushed stone, rock, wood, cloth. The same list as in grain.py
+float grainAt(int layer, vec2 p, vec2 px, vec2 py, float much) {
+  float s = 1.0 / SQUARE[layer];
+  return 1.0 + much * (2.0 * textureGrad(grains, vec3(p * s, float(layer)), px * s, py * s).r - 1.0);
+}
+/** The two directions along the plane that a surface faces most. */
+mat3x2 flatOn(vec3 n) {
+  vec3 a = abs(n);
+  return a.z >= max(a.x, a.y) ? mat3x2(1, 0, 0, 1, 0, 0) : a.x > a.y ? mat3x2(0, 0, 1, 0, 0, 1) : mat3x2(1, 0, 0, 0, 0, 1);
 }`;
 
 const SKY = /* glsl */ `
@@ -85,11 +105,23 @@ vec3 mirrored(vec3 below, vec3 p, vec2 tilt) {
   return mix(below, sum / 5.0, shine);
 }`;
 
+/** For leaves and blades of grass, whose edges cover only a part of a pixel. How much they cover must not be left in the picture itself, or the page behind it shines through there. */
+export const CUT_OUT: Partial<THREE.ShaderMaterialParameters> = {
+  alphaToCoverage: true,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.ZeroFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+};
+
 const PLACE = /* glsl */ `
 varying vec3 at;
 void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 export interface Shared {
+  /** The finest detail of six kinds of surface, one behind the other. */
+  grains: { value: THREE.Texture };
   /** How much each picture's dark parts were lifted when it was packed. */
   gain: Record<string, number>;
   sky: THREE.Texture;
@@ -109,14 +141,31 @@ function material(shared: Shared, brightness: Brightness, uniforms: Record<strin
   });
 }
 
-/** Walls, floors, furniture: a picture with the light in it. */
+/** Walls, floors, furniture: a picture with the light in it, and close by the grain of what they are made of. */
 export function painted(shared: Shared, name: string, map: THREE.Texture, brightness: Brightness) {
-  return material(shared, brightness, { map: { value: map }, gain: { value: shared.gain[name] }, ...sea(shared) }, /* glsl */ `
-    varying vec2 on; varying vec3 at;
-    void main() { on = uv; vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, SEA + /* glsl */ `
-    uniform sampler2D map; varying vec2 on; varying vec3 at;
+  return material(shared, brightness, { map: { value: map }, gain: { value: shared.gain[name] }, grains: shared.grains, ...sea(shared) }, /* glsl */ `
+    attribute vec4 grain; // which way it runs, and what kind of surface it is
+    varying vec2 on; varying vec3 at; flat varying vec3 along; flat varying int kind;
+    void main() { on = uv; along = grain.xyz; kind = int(grain.w + 0.5); vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, SEA + GRAIN + /* glsl */ `
+    uniform sampler2D map; varying vec2 on; varying vec3 at; flat varying vec3 along; flat varying int kind;
+    float closeBy() {
+      vec3 dx = dFdx(at), dy = dFdy(at);
+      if (kind == 0 || max(length(dx), length(dy)) > 0.025) return 1.0;
+      vec3 n = normalize(cross(dx, dy));
+      if (kind <= 2) { // wood, bare or painted: the fibres run along the boards
+        vec3 u = normalize(cross(n, along)), v = normalize(along);
+        return grainAt(4, vec2(dot(at, u), dot(at, v)), vec2(dot(dx, u), dot(dx, v)), vec2(dot(dy, u), dot(dy, v)), kind == 1 ? 1.0 : 0.45);
+      }
+      mat3x2 m = flatOn(n);
+      vec2 p = m * at, px = m * dx, py = m * dy;
+      if (kind == 3) return grainAt(3, p, px, py, 0.85);
+      if (kind == 4) return grainAt(2, p, px, py, 0.9);
+      if (kind == 5) return grainAt(5, p, px, py, 0.7);
+      if (kind == 6) return grainAt(3, p * 1.7, px * 1.7, py * 1.7, 0.6);
+      return grainAt(3, p, px, py, 0.35);
+    }
     void main() {
-      vec3 c = lightIn(texture2D(map, on).rgb, gain);
+      vec3 c = lightIn(texture2D(map, on).rgb, gain) * closeBy();
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);
@@ -129,14 +178,15 @@ export function painted(shared: Shared, name: string, map: THREE.Texture, bright
 /** The ground, seen from above: a fine picture near the cabin and a coarser one further out. The bottom of the sea is part of it. */
 export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[], wide: THREE.Texture, wideWindow: number[], rock: number[]) {
   const window = (w: number[]) => new THREE.Vector4(w[0], w[3], 1 / (w[2] - w[0]), 1 / (w[3] - w[1]));
-  return material(shared, "outside", { near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, rock: { value: new THREE.Vector3(...(rock as [number, number, number])) }, ...sea(shared) }, /* glsl */ `
+  return material(shared, "outside", { near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, rock: { value: new THREE.Vector3(...(rock as [number, number, number])) }, cover: { value: null }, grains: shared.grains, ...sea(shared) }, /* glsl */ `
     varying vec3 at, facing;
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
       at = w.xyz;
       facing = normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]); // the points are kept as shares of a box, which is not a cube
       gl_Position = projectionMatrix * viewMatrix * w;
-    }`, SEA + /* glsl */ `
+    }`, SEA + GRAIN + /* glsl */ `
+    uniform sampler2D cover; // where there is lawn, heath and crushed stone
     uniform sampler2D near, wide; uniform vec4 nearWindow, wideWindow; uniform vec3 rock; varying vec3 at, facing;
     vec2 on(vec2 p, vec4 w) { return vec2(p.x - w.x, w.y - p.y) * w.zw; }
     vec3 land(vec2 p) {
@@ -163,6 +213,17 @@ export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[]
       float green = clamp((2.0 * round_.g / max(round_.r + round_.b, 1e-4) - 1.0) * 6.0, 0.0, 1.0); // the colour of what is round about too, but not of grass
       return c * mix(round_, dot(round_, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.0, 1.0, 0.98), green);
     }
+    float closeBy(vec3 n, float steep, vec3 dx, vec3 dy) {
+      if (max(length(dx), length(dy)) > 0.03) return 1.0;
+      vec2 a = on(at.xy, nearWindow), b = min(a, 1.0 - a);
+      vec3 k = min(b.x, b.y) < 0.0 ? vec3(0.0) : smoothstep(0.12, 0.40, textureLod(cover, a, 0.0).rgb) * (1.0 - steep);
+      float bare = max(0.0, 1.0 - k.r - k.g - k.b), sum = 0.0;
+      if (k.r > 0.01) sum += k.r * grainAt(0, at.xy, dx.xy, dy.xy, 0.75);
+      if (k.g > 0.01) sum += k.g * grainAt(1, at.xy, dx.xy, dy.xy, 0.75);
+      if (k.b > 0.01) sum += k.b * grainAt(2, at.xy, dx.xy, dy.xy, 0.85);
+      if (bare > 0.01) { mat3x2 m = flatOn(n); sum += bare * grainAt(3, m * at, m * dx, m * dy, 0.85); }
+      return sum / max(k.r + k.g + k.b + bare, 0.01);
+    }
     void main() {
       vec3 c, n = normalize(facing);
       if (at.z < 0.0) {
@@ -173,8 +234,10 @@ export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[]
       } else {
         c = land(at.xy);
         float steep = 1.0 - smoothstep(0.42, 0.66, abs(n.z)), dots = float(textureSize(near, 0).x) * nearWindow.z; // of the picture, in a metre
-        float coarse = log2(max(1.0, dots * max(length(dFdx(at)), length(dFdy(at)))));
+        vec3 dx = dFdx(at), dy = dFdy(at);
+        float coarse = log2(max(1.0, dots * max(length(dx), length(dy))));
         if (steep > 0.0) c = mix(c, upright(n, coarse, log2(dots * 0.47)), steep);
+        c *= closeBy(n, steep, dx, dy);
       }
       gl_FragColor = give(c, 1.0);
     }`);
@@ -228,6 +291,23 @@ export function darkGlass(shared: Shared) {
     }`);
 }
 
+/** The mirror in the bathroom. What it shows was seen once from the middle of the room, and is put back onto its walls, floor and ceiling. */
+export function lookingGlass(shared: Shared, room: THREE.CubeTexture, axes: { origin: number[]; across: number[]; inland: number[]; floor: number }, low: number[], high: number[], middle: number[]) {
+  const three = (v: number[]) => ({ value: new THREE.Vector3(v[0], v[1], v[2]) });
+  const two = (v: number[]) => ({ value: new THREE.Vector2(v[0], v[1]) });
+  return material(shared, "rooms", { room: { value: room }, low: three(low), high: three(high), middle: three(middle), origin: two(axes.origin), across: two(axes.across), inland: two(axes.inland), ground: { value: axes.floor } }, PANE, /* glsl */ `
+    uniform samplerCube room; uniform vec3 low, high, middle; uniform vec2 origin, across, inland; uniform float ground;
+    varying vec3 at, facing;
+    vec3 own(vec3 v) { return vec3(dot(v.xy, across), dot(v.xy, inland), v.z); } // in the axes of the cabin
+    void main() {
+      vec3 v = normalize(at - cameraPosition), n = normalize(facing);
+      vec3 p = own(at - vec3(origin, ground)), r = own(reflect(v, n));
+      vec3 far = max((low - p) / r, (high - p) / r);
+      vec3 d = p + r * min(far.x, min(far.y, far.z)) - middle;
+      gl_FragColor = give(lightIn(textureCube(room, vec3(across * d.x + inland * d.y, d.z)).rgb, 2.0) * vec3(0.90, 0.93, 0.92), 1.0);
+    }`);
+}
+
 /** Trees are flat pictures that turn towards you, taken from eight sides. Seen from above they make way for the ground. */
 export function trees(shared: Shared, map: THREE.Texture, kinds: [number, number, number, number][], turns: number) {
   const [n, m] = [kinds.length.toFixed(1), turns.toFixed(1)];
@@ -257,5 +337,5 @@ export function trees(shared: Shared, map: THREE.Texture, kinds: [number, number
       float a = clamp((c.a - 0.42) / max(fwidth(c.a), 0.08) + 0.5, 0.0, 1.0) * solid;
       if (a < 0.04) discard;
       gl_FragColor = give(lightIn(c.rgb, gain) * light, a);
-    }`, { alphaToCoverage: true });
+    }`, CUT_OUT);
 }

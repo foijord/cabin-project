@@ -7,6 +7,7 @@ Pictures hold light, squeezed so that both a dark room and a sunny lawn fit in 8
 What belongs to one stage only, the place as it is today or dug out, has a name that begins with `today-` or `dig-`. Its shapes go into
 a file of their own, which the page fetches when somebody wants to see that stage.
 """
+import gzip
 import hashlib
 import json
 import sys
@@ -17,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 import digging
+import grain
 import new_cabin as nc
 import new_site
 
@@ -52,7 +54,8 @@ def double(a):
 
 def painted(name):
     raw = np.load(RAW / f"{name}.npz")
-    light = raw["colour"].astype("f4") * double(raw["light"]) + double(raw["glow"])
+    light = raw["light"].astype("f4")
+    light = raw["colour"].astype("f4") * (light if light.shape == raw["colour"].shape else double(light)) + double(raw["glow"])
     return save(name, squeeze(name, light), 96 if name == "cabin-in" else 94)
 
 
@@ -85,21 +88,58 @@ def horizon(name):
     return save(name, squeeze(name, light[low] * (1 - part) + light[np.minimum(low + 1, tall - 1)] * part), 93)
 
 
-def trees(name):
-    raw = np.load(RAW / "trees.npz")
-    sheet = raw["sheet"].astype("f4")
+def run_out(sheet):
+    """The colour of the leaves, let out over the clear parts beside them, or their rims would go dark; and how solid each spot is."""
     alpha = np.clip(sheet[..., 3:], 0, 1)
     colour = sheet[..., :3] / np.maximum(alpha, 1e-3)
     weight = (alpha > 0.35).astype("f4")
     known = np.where(weight > 0, colour, 0)
-    for step in (1, 2, 4, 8, 16):  # let the colour of the leaves run out over the clear parts, or their rims would go dark
+    for step in (1, 2, 4, 8, 16):
         total, share = known * weight, weight.copy()
         for axis in (0, 1):
             total = total + np.roll(total, step, axis) + np.roll(total, -step, axis)
             share = share + np.roll(share, step, axis) + np.roll(share, -step, axis)
         known = np.where(weight > 0, known, total / np.maximum(share, 1e-6))
         weight = np.maximum(weight, (share > 0).astype("f4"))
+    return known, alpha
+
+
+def trees(name):
+    known, alpha = run_out(np.load(RAW / "trees.npz")["sheet"].astype("f4"))
     return save("trees", np.concatenate([squeeze(name, known), (alpha * 255).round().astype("u1")], -1), 88)
+
+
+def plants(name):
+    """Tufts in two rows of four: how much lighter or darker every spot is than the whole plant. The page gives them the colour and the light of the ground they stand on."""
+    sheet = np.load(RAW / "plants.npz")["sheet"].astype("f4")
+    out = []
+    for one in np.split(sheet, sheet.shape[1] // sheet.shape[0], axis=1):
+        known, alpha = run_out(one)
+        middle = (known * alpha).sum((0, 1)) / alpha.sum()
+        share = known / (0.65 * middle + 0.35 * middle.mean())
+        out.append(np.concatenate([np.sqrt(np.clip(share, 0, 3) / 3), alpha], -1))
+    rows = [np.concatenate(out[k : k + 4], 1) for k in (0, 4)]
+    return save("plants", (np.concatenate(rows) * 255).round().astype("u1"), 88)
+
+
+def cover(name):
+    return save(name, (np.load(RAW / f"{name}.npz")["seen"].astype("f4") * 255).round().astype("u1"), 90)
+
+
+def grain_code(rows):
+    """What kind of surface a corner belongs to and which way its grain runs, in 16 bits: 3 for the kind, and the direction folded flat onto a square of 63 by 127 fields. model.ts unfolds it."""
+    way, kind = rows[:, :3] * np.where(rows[:, 2:3] < 0, -1, 1), rows[:, 3].astype(int)
+    flat = way[:, :2] / np.maximum(np.abs(way).sum(1, keepdims=True), 1e-6)
+    u, v = np.round((flat[:, 0] + flat[:, 1]) * 31).astype(int), np.round((flat[:, 0] - flat[:, 1]) * 63).astype(int)
+    return np.where(kind > 0, kind << 13 | (u + 31) * 127 + v + 63, 0)
+
+
+def folded(a):
+    """The same bytes in an order that zips far better: column by column, every number as what it differs from the one above it, and the low bytes apart from the high ones. model.ts unfolds them."""
+    a = a.reshape(len(a), -1)
+    step = a.copy()
+    step[1:] = a[1:] - a[:-1]  # of unsigned numbers, so it goes round at the end
+    return step.T.copy().view("u1").reshape(a.shape[1], len(a), a.itemsize).transpose(0, 2, 1).tobytes()
 
 
 class Pack:
@@ -112,7 +152,7 @@ class Pack:
         while len(self.data) % 4:
             self.data.append(0)
         at = len(self.data)
-        self.data += array.tobytes()
+        self.data += folded(array)
         return at
 
     def shape(self, name, rows, index, columns):
@@ -121,13 +161,15 @@ class Pack:
         step = np.maximum(high - low, 1e-6) / 65535
         whole = np.zeros((len(rows), 4), "u2")
         whole[:, :3] = np.round((place - low) / step)
+        if columns == "uv" and rows.shape[1] > 5:
+            whole[:, 3] = grain_code(rows[:, 5:9])
         item = {"points": len(rows), "corners": len(index), "low": low.tolist(), "step": step.tolist(), "place": self.put(whole)}
         if columns == "uv":
             item["uv"] = self.put(np.round(np.clip(rows[:, 3:5], 0, 1) * 65535).astype("u2"))
         if columns == "normal":
             turned = np.zeros((len(rows), 4), "i1")
             turned[:, :3] = np.round(rows[:, 3:6] * 127)
-            item["normal"] = self.put(turned)
+            item["normal"] = self.put(turned.view("u1"))
         wide = len(rows) > 65535
         item["index"], item["wide"] = self.put(index.astype("u4" if wide else "u2")), wide
         self.items[name] = item
@@ -140,13 +182,14 @@ for file in sorted(RAW.glob("*.npz")):
     stage = name.split("-")[0] if name.startswith(("today-", "dig-")) else "new"
     if stage not in packs or name.endswith("-stand"):
         continue
-    if name in ("trees", "horizon") or "above-" in name:
-        jobs[name] = {"trees": trees, "horizon": horizon}.get(name, seen_from_above)
+    if name in ("trees", "plants", "horizon") or name.endswith("cover") or "above-" in name:
+        jobs[name] = {"trees": trees, "plants": plants, "horizon": horizon}.get(name, cover if name.endswith("cover") else seen_from_above)
         continue
     raw = np.load(file)
-    columns = "normal" if name.endswith(("-clear", "-dark")) else "" if "ground-" in name else "uv"
-    used, index = np.unique(raw["index"], return_inverse=True)
-    rows = raw["rows"][used]
+    columns = "normal" if name.endswith(("-clear", "-dark", "-mirror")) else "" if "ground-" in name else "uv"
+    used, first, index = np.unique(raw["index"], return_index=True, return_inverse=True)
+    order = np.argsort(first)  # the corners in the order in which the triangles want them, which zips better too
+    rows, index = raw["rows"][used[order]], np.argsort(order)[index.ravel()]
     if columns == "uv":
         rows[:, 4] = 1 - rows[:, 4]  # counted from the top of the picture
     packs[stage].shape(name, rows, index.ravel(), columns)
@@ -155,6 +198,7 @@ for file in sorted(RAW.glob("*.npz")):
 if "dig" in packs:
     for name, (rows, index) in digging.blocks().items():
         packs["dig"].shape(f"dig-{name}", np.column_stack([rows, np.zeros(len(rows))]) / (1, 1, 1, digging.THICKEST, 1), index.ravel(), "uv")
+jobs["grain"] = lambda name: save(name, np.repeat(grain.sheet()[..., None], 3, -1), 72)
 with ThreadPoolExecutor(5) as pool:
     for (name, _), size in zip(jobs.items(), pool.map(lambda job: job[1](job[0]), jobs.items())):
         print(f"{name:14s} {size[0]:6.2f} MB, {size[1]:5.2f} MB for phones")
@@ -167,7 +211,8 @@ def light_in_rooms(origin, across, inland, floor):
     at, index = raw["rows"], raw["index"].reshape(-1, 3)
     place, spot = at[:, :3][index], at[:, 3:5][index]
     size = np.linalg.norm(np.cross(place[:, 1] - place[:, 0], place[:, 2] - place[:, 0]), axis=1)
-    level = (raw["light"].astype("f4") * raw["colour"][::2, ::2].astype("f4") + raw["glow"]) @ np.array([0.2126, 0.7152, 0.0722], "f4")
+    every = raw["light"].shape[0] // raw["glow"].shape[0]  # the light can be as fine as the colours, or half as fine
+    level = (raw["light"][::every, ::every].astype("f4") * raw["colour"][::2, ::2].astype("f4") + raw["glow"]) @ np.array([0.2126, 0.7152, 0.0722], "f4")
     rng = np.random.default_rng(1)
     pick = rng.choice(len(index), 60000, p=size / size.sum())
     u, v = rng.random((2, len(pick), 1))
@@ -194,6 +239,13 @@ def light_in_rooms(origin, across, inland, floor):
     return out
 
 
+def floors_below():
+    """The floor of the storage without the tank room in its corner, and that of the tank room."""
+    (x0, t0, x1, t1), w, room = nc.STORAGE["walls"], nc.STORAGE["wall"], nc.STORAGE["room"]
+    (a, b), less = room["walls"], room["wall"] + 2 * room["lining"]
+    return (x1 - x0 - 2 * w) * (t1 - t0 - 2 * w - nc.STORAGE["lining"]) - (x1 - w - a) * (b - t0 - w), (x1 - w - a - less) * (b - t0 - w - less)
+
+
 points = {k: np.array(v, float) for k, v in site["points"].items()} | new_site.corners()
 across = (points["MNE"] - points["MNW"])[:2] / np.linalg.norm((points["MNE"] - points["MNW"])[:2])
 to_sea = np.array([-across[1], across[0]])
@@ -208,9 +260,9 @@ model = {
     "stages": {name: {"shapes": packs[name].items, "above": np.load(RAW / f"{name}-above-near.npz")["window"].tolist()} for name in STAGES},
     # the cabin's own axes: a point at x across and t inland from the sea front is origin + across * x + inland * t
     "cabin": {"origin": own(0, sea), "across": across.tolist(), "inland": (-to_sea).tolist(), "floor": floor, "deck": deck,
-              "half": nc.HALF, "long": nc.LONG, "wall": nc.WALL, "loft": nc.LOFT, "slope": nc.SLOPE, "ridge": nc.RIDGE, "ceiling": nc.CEILING, "rooms": nc.PLAN["rooms"]},
+              "half": nc.HALF, "long": nc.LONG, "wall": nc.WALL, "loft": nc.LOFT, "slope": nc.SLOPE, "ridge": nc.RIDGE, "ceiling": nc.CEILING, "inside": round(nc.lining(0), 3), "rooms": nc.PLAN["rooms"]},
     # the storage's axes start at the west corner of the deck's front edge
-    "storage": {"origin": points["T3"][:2].tolist(), "across": edge.tolist(), "inland": [float(edge[1]), float(-edge[0])], "floor": store, **{k: nc.STORAGE[k] for k in ("walls", "wall", "height")}},
+    "storage": {"areas": [round(v, 1) for v in floors_below()], "tank": nc.STORAGE["room"]["walls"], "head": nc.HEAD, "origin": points["T3"][:2].tolist(), "across": edge.tolist(), "inland": [float(edge[1]), float(-edge[0])], "floor": store, **{k: nc.STORAGE[k] for k in ("walls", "wall", "height")}},
     # the pipes and the tank, which the page can show through the ground
     "pipes": [{"kind": kind.split()[0], "thick": thick, "run": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for x, t, z in run]} for kind, thick, run in new_site.pipe_lines()],
     "tank": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for z in (new_site.STORE + 0.02, new_site.STORE + nc.STORAGE["room"]["high"]) for x, t in ((new_site.TANK[0], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[3]), (new_site.TANK[0], new_site.TANK[3]))],
@@ -238,6 +290,8 @@ for name in ("near", "wide"):
         model.setdefault("above", {})[name] = np.load(RAW / f"above-{name}.npz")["window"].tolist()
 if "above" in model:
     model["above"]["rock"] = [-15.35, 11.29, 1.2]  # even, bare rock on the knoll: the page puts it on everything that stands upright. x, y, half its width
+if (RAW / "plants.npz").exists():
+    model["plants"] = np.load(RAW / "plants.npz")["sizes"].round(3).tolist()
 if (RAW / "trees.npz").exists():
     raw = np.load(RAW / "trees.npz")
     # where trees stand in any of the stages, and in which: 1 for the new cabin, 2 today, 4 dug out
@@ -260,7 +314,7 @@ if (RAW / "trees.npz").exists():
     light = 0.60 - 0.25 * crowd
     model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[*(round(float(v), 2) for v in (*row, bright)), bits] for row, bright, bits in zip(stand, light, stages)]}
 for name, pack in packs.items():
-    (OUT / ("shapes.bin" if name == "new" else f"shapes-{name}.bin")).write_bytes(pack.data)
+    (OUT / ("shapes.bin" if name == "new" else f"shapes-{name}.bin")).write_bytes(gzip.compress(bytes(pack.data), 9, mtime=0))
 # Every file is named after what is in it. A browser keeps files for a while, and would else put the pictures of one version on the shapes of another.
 model["files"] = {}  # the name the page asks for: the name of the file, and its size for the progress bar
 for file in sorted(OUT.iterdir()):
@@ -275,6 +329,6 @@ for file in OUT.iterdir():
 (OUT / "model.json").write_text(json.dumps(model, separators=(",", ":")))
 print(f"list {(OUT / 'model.json').stat().st_size / 1e3:.0f} kB")
 for stage, pack in packs.items():
-    print(f"shapes for {stage}: {len(pack.data) / 1e6:.2f} MB")
+    print(f"shapes for {stage}: {len(gzip.compress(bytes(pack.data), 9)) / 1e6:.2f} MB, {len(pack.data) / 1e6:.2f} unzipped")
     for name, item in pack.items.items():
         print(f"  {name:18s} {item['points']:7d} points {item['corners'] // 3:7d} triangles")

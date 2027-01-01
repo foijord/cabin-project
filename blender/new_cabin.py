@@ -6,6 +6,7 @@ outer face of a wall: -0.30 is the inside face. All heights are above the floor.
 import json
 import math
 import os
+import random
 from pathlib import Path
 
 PLAN = json.loads(Path(os.environ.get("CABIN_PLAN") or Path(__file__).resolve().parent / "new_cabin.json").read_text())  # CABIN_PLAN: another file, to try something out
@@ -51,15 +52,17 @@ def materials(Mat, boards, rail_glass, srgb):
 
     lamp = Mat("lamp", "#ffffff")
     lamp.bsdf.inputs["Emission Color"].default_value, lamp.bsdf.inputs["Emission Strength"].default_value = (1.0, 0.86, 0.68, 1), 6.0
+    shade = Mat("lit shade", "#efe2c8", 0.9)
+    shade.bsdf.inputs["Emission Color"].default_value, shade.bsdf.inputs["Emission Strength"].default_value = (1.0, 0.78, 0.52, 1), 2.2
     soil = Mat("earth", "#000000", 1.0)  # lit from within, since the ground in front of a slice keeps the daylight away
     soil.bsdf.inputs["Emission Color"].default_value, soil.bsdf.inputs["Emission Strength"].default_value = (*srgb("#7b6a55"), 1), 1.0
     return {
-        "lamp": lamp.mat,
+        "lamp": lamp.mat, "lit shade": shade.mat,
         "oak": boards("oak", "#b3956d", "#cdb38c", 0.18, "X", 0.0015, 0.45),
         "panel": boards("panel", "#e4e0d6", "#efece4", 0.14, "X", 0.0018, 0.6),
         "pine": boards("pine", "#dccaa9", "#e9dbc0", 0.12, "X", 0.002, 0.55),
         "wood": flat("wood", "#d2b68e", 0.5), "cabinet": flat("cabinet", "#59675f", 0.45), "worktop": flat("worktop", "#cbc5b9", 0.3), "slate": flat("slate", "#3b3c3d", 0.4),
-        "wardrobe": flat("wardrobe", "#dcd8cd", 0.5), "ceramic": flat("ceramic", "#f1f1ee", 0.12), "steel": flat("steel", "#8d9194", 0.3),
+        "wardrobe": flat("wardrobe", "#dcd8cd", 0.5), "ceramic": flat("ceramic", "#f1f1ee", 0.12), "steel": flat("steel", "#8d9194", 0.3), "mirror": flat("mirror", "#a3aaad", 0.05),
         "sofa": cloth("sofa", "#66757a", "#7d8c90"), "linen": cloth("linen", "#dedad0", "#f0ede6"), "duvet": cloth("duvet", "#8fa3ad", "#a9bac2"),
         "rug": cloth("rug", "#b9ad98", "#d3c9b6"), "bath tiles": tiles(), "cut": flat("cut", "#2a2d31", 0.9),
         "teal": flat("teal", "#2f7f95", 0.4), "coral": flat("coral", "#c4483e", 0.5), "mustard": flat("mustard", "#d3a32f", 0.6), "crate": flat("crate", "#5f6a70", 0.6),
@@ -158,6 +161,32 @@ class Builder:
         if cap and any(full(t) > cut for _, t in ring):
             self.add_mesh("cut", [self.f(*self.at(x, t, cut + 0.004)) for x, t in ring], [tuple(range(n))], "cut")
 
+    def lathe(self, name, x, t, z, profile, mat, sides=24):
+        """Something round: a line of (radius, height) turned about the upright line through x, t."""
+        if self.cut is not None and z + max(h for _, h in profile) > self.cut:
+            return
+        turn = [(math.cos(k * math.tau / sides), math.sin(k * math.tau / sides)) for k in range(sides)]
+        verts = [self.f(*self.at(x + max(r, 0.001) * a, t + max(r, 0.001) * b, z + h)) for r, h in profile for a, b in turn]
+        faces = [(i * sides + k, i * sides + (k + 1) % sides, (i + 1) * sides + (k + 1) % sides, (i + 1) * sides + k) for i in range(len(profile) - 1) for k in range(sides)]
+        self.add_mesh(name, verts, faces, mat, smooth=True)
+
+    def leaves(self, name, x, t, z, long, count, wide, mat, seed, droop=1.0):
+        """Leaves that grow from one place and bend over, more so with more `droop`."""
+        if self.cut is not None and z + long > self.cut:
+            return
+        chance = random.Random(seed)
+        verts, faces = [], []
+        for k in range(count):
+            way, up, far = 2.4 * k + chance.uniform(-0.3, 0.3), chance.uniform(0.75, 1.25), long * chance.uniform(0.65, 1.0)
+            a, b, r, h, first = math.cos(way), math.sin(way), 0.01, 0.0, len(verts)
+            for n in range(6):
+                half = wide / 2 * (0.35, 0.8, 1.0, 0.9, 0.6, 0.05)[n]
+                verts += [self.f(*self.at(x + r * a - s * half * b, t + r * b + s * half * a, z + h)) for s in (-1, 1)]
+                lean = up - droop * 0.42 * n
+                r, h = r + far / 5 * math.cos(lean), h + far / 5 * math.sin(lean)
+            faces += [(first + 2 * n, first + 2 * n + 1, first + 2 * n + 3, first + 2 * n + 2) for n in range(5)]
+        self.add_mesh(name, verts, faces, mat, smooth=True)
+
     def place(self, box, back):
         """Boxes given as u from the back edge outward and v along it."""
         x0, t0, x1, t1 = box
@@ -231,6 +260,12 @@ class Cabin(Builder):
         if hole.get("door"):
             self.box("front door", *self.wall_spot(side, a + 0.02, b - 0.02, -0.12, -0.06), low + 0.02, high - 0.02, "cabinet")
             self.box("grip", *self.wall_spot(side, b - 0.14, b - 0.11, -0.06, 0.0), 0.85, 1.25, "steel")
+            self.box("front door inside", *self.wall_spot(side, a + 0.02, b - 0.02, -0.135, -0.12), low + 0.02, high - 0.02, "white")
+            for u0, u1, z0, z1, out in ((a + 0.14, b - 0.14, 0.20, 0.92, 0.004), (a + 0.14, b - 0.14, 1.10, 1.92, 0.004)):  # two raised panels
+                self.box("front door inside", *self.wall_spot(side, u0, u1, -0.135 - out, -0.135), z0, z1, "white")
+            self.box("handle", *self.wall_spot(side, b - 0.13, b - 0.10, -0.185, -0.135), 1.0, 1.02, "steel")
+            self.box("handle", *self.wall_spot(side, b - 0.24, b - 0.10, -0.185, -0.170), 1.0, 1.02, "steel")
+            self.box("lock", *self.wall_spot(side, b - 0.135, b - 0.095, -0.145, -0.135), 1.14, 1.18, "steel")
             return
         stops = [a + 0.02, *hole.get("split", []), b - 0.02]
         for p, q in zip(stops, stops[1:]):
@@ -280,7 +315,8 @@ class Cabin(Builder):
             over = OUT + OVER["side"]
             top = self.floor + RIDGE - 0.05 / math.cos(math.radians(PLAN["pitch"]))  # the middle of the 10 cm roof shell, so the surface is at RIDGE
             low = top - over * SLOPE
-            self.gable(self.f, "new cabin", top, (self.sea - LONG - WALL - OVER["back"], self.sea + WALL + OVER["front"]), (-over, low), (over, low), "felt", "black", board=0.26)
+            self.gable(self.f, "new cabin", top, (self.sea - LONG - WALL - OVER["back"], self.sea + WALL + OVER["front"]), (-over, low), (over, low), "felt", "black", board=0.26, under="weathered",
+                       walls=(OUT - 0.10, self.sea - LONG - WALL + 0.10, self.sea + WALL - 0.10))
             for s in (-1, 1):
                 corners = (0, 0), (s * (HALF + 0.05), 0), (s * (HALF + 0.05), LONG), (0, LONG)
                 self.f.panel("ceiling", [self.at(x, t, lining(x)) for x, t in corners], "pine")
@@ -356,7 +392,9 @@ class Cabin(Builder):
         self.box("fire wall", x0 - 0.25, 5.60, x1 + 0.25, 5.65, 0.0, 1.9, "slate")
         self.soft("stove", x0, t0, x1, t1, 0.14, 1.02, "black", 0.015)
         self.box("stove foot", x0 + 0.08, t0 + 0.08, x1 - 0.08, t1 - 0.06, 0.0, 0.15, "black")
-        self.box("stove window", x0 + 0.06, t0 - 0.004, x1 - 0.06, t0 + 0.01, 0.50, 0.84, "glass")
+        self.box("stove window", x0 + 0.075, t0 - 0.016, x1 - 0.09, t0 - 0.012, 0.50, 0.84, "glass")
+        self.box("stove door", x0 + 0.03, t0 - 0.012, x1 - 0.03, t0, 0.44, 0.90, "slate")
+        self.tube("stove grip", [(x1 - 0.055, t0 - 0.012, 0.62), (x1 - 0.055, t0 - 0.05, 0.62), (x1 - 0.055, t0 - 0.05, 0.76), (x1 - 0.055, t0 - 0.012, 0.76)], 0.006, "steel")
         self.pipe("flue", x, t, 1.0, roof(x) + 0.05, 0.075, "black")
         if self.cut is None:
             self.pipe("chimney", x, t, roof(x) - 0.05, RIDGE + PLAN["chimney"], 0.14, "black")
@@ -378,7 +416,8 @@ class Cabin(Builder):
         elif kind == "sink":
             self.box("sink", *box, 0.905, 0.913, "steel")
             self.box("sink bowl", box[0] + 0.03, box[1] + 0.03, box[2] - 0.03, box[3] - 0.03, 0.912, 0.914, "slate")
-            self.pipe("tap", box[0] + 0.02, (box[1] + box[3]) / 2, 0.91, 1.16, 0.014, "steel")
+            a, b = box[0] + 0.02, (box[1] + box[3]) / 2
+            self.tube("tap", [(a, b, 0.91), (a, b, 1.17), (a + 0.05, b, 1.21), (a + 0.15, b, 1.21), (a + 0.18, b, 1.15)], 0.012, "steel")
         elif kind == "hob":
             self.box("hob", *box, 0.91, 0.916, "black")
         elif kind == "table":
@@ -444,8 +483,7 @@ class Cabin(Builder):
         elif kind == "basin":
             put("basin cabinet", 0, deep, 0, wide, 0.30, 0.80, "wood")
             pad("basin", 0, deep, 0, wide, 0.80, 0.88, "ceramic", 0.02)
-            put("bowl", 0.10, deep - 0.05, 0.22, wide - 0.22, 0.879, 0.882, "steel")
-            put("mirror", 0, 0.02, 0.05, wide - 0.05, 1.10, 1.95, "steel")
+            put("mirror", 0, 0.02, 0.05, wide - 0.05, 1.10, 1.95, "mirror")
         elif kind == "toilet":
             put("cistern", 0, 0.14, -0.10, wide + 0.10, 0, 1.05, "panel")
             pad("toilet", 0.12, deep, 0.0, wide, 0.16, 0.42, "ceramic", 0.12)
@@ -464,6 +502,125 @@ class Cabin(Builder):
         else:
             raise ValueError(kind)
 
+    def decorate(self, item):
+        """Loose things, so that the rooms look lived in and their size is easy to judge. They are on no drawing."""
+        kind, x, t = item["kind"], *item["at"][:2]
+        z = item["at"][2] if len(item["at"]) > 2 else 0.0
+        ball = lambda r: [(r * math.sin(k * math.pi / 8), r - r * math.cos(k * math.pi / 8)) for k in range(9)]
+        if kind == "bowl":
+            self.lathe("bowl", x, t, z, [(0.0, 0.0), (0.07, 0.0), (0.12, 0.035), (0.15, 0.085), (0.143, 0.085), (0.11, 0.04), (0.06, 0.012), (0.0, 0.012)], "slate")
+            for a, b, h, mat in ((0.05, 0.02, 0.02, "coral"), (-0.045, 0.04, 0.02, "mustard"), (-0.01, -0.06, 0.02, "coral"), (0.0, 0.0, 0.075, "mustard")):
+                self.lathe("fruit", x + a, t + b, z + h, ball(0.038), mat, 14)
+        elif kind == "vase":
+            self.lathe("vase", x, t, z, [(0.0, 0.0), (0.04, 0.0), (0.055, 0.05), (0.045, 0.12), (0.022, 0.17), (0.028, 0.19), (0.02, 0.19)], "ceramic")
+            self.leaves("twigs", x, t, z + 0.18, 0.26, 15, 0.028, "leaves", 5, 0.5)
+        elif kind == "plant":
+            self.lathe("pot", x, t, z, [(0.0, 0.0), (0.12, 0.0), (0.16, 0.30), (0.145, 0.30), (0.14, 0.26), (0.0, 0.26)], "ceramic")
+            self.leaves("plant", x, t, z + 0.26, 0.62, 21, 0.075, "leaves", 3, 0.8)
+        elif kind == "books":
+            for k, (a, b, thick, mat) in enumerate(((0.21, 0.29, 0.030, "teal"), (0.19, 0.26, 0.022, "linen"), (0.15, 0.21, 0.026, "coral"))):
+                h = z + (0.0, 0.030, 0.052)[k]
+                self.box("book", x - a / 2 + 0.01 * k, t - b / 2 + 0.012 * k, x + a / 2 + 0.01 * k, t + b / 2 + 0.012 * k, h, h + thick, mat)
+        elif kind == "cushion":
+            self.soft("loose cushion", x - 0.07, t - 0.21, x + 0.07, t + 0.21, z, z + 0.40, item["color"], 0.065)
+        elif kind == "throw":  # over the foot of a bed, or an arm of the sofa
+            x1, t1 = item["to"]
+            self.soft("throw", x, t, x1, t1, z, z + item.get("high", 0.03), item["color"], 0.012)
+        elif kind == "bedside lamp":
+            self.lathe("lamp foot", x, t, z, [(0.0, 0.0), (0.055, 0.0), (0.055, 0.012), (0.009, 0.02), (0.009, 0.20)], "black")
+            self.lathe("lamp shade", x, t, z + 0.17, [(0.085, 0.0), (0.06, 0.14), (0.0, 0.14), (0.0, 0.134), (0.054, 0.134), (0.079, 0.0), (0.085, 0.0)], "lit shade")
+        elif kind == "floor lamp":
+            self.lathe("lamp foot", x, t, z, [(0.0, 0.0), (0.13, 0.0), (0.13, 0.015), (0.011, 0.025), (0.011, 1.42)], "black")
+            self.lathe("lamp shade", x, t, z + 1.32, [(0.19, 0.0), (0.13, 0.23), (0.0, 0.23), (0.0, 0.222), (0.122, 0.222), (0.182, 0.0), (0.19, 0.0)], "linen")
+        elif kind == "picture":  # the sea, a skerry and the boathouse
+            wide, high, side = item["wide"], item["high"], item["wall"]
+            spot = {"east": lambda a, b, d0, d1: (x - d1, t + a, x - d0, t + b), "t-": lambda a, b, d0, d1: (x + a, t + d0, x + b, t + d1)}[side]
+            self.box("frame", *spot(0, wide, 0, 0.02), z, z + high, "black")
+            for a, b, c, d, out, mat in ((0.02, 0.98, 0.03, 0.97, 0.021, "ceramic"), (0.10, 0.90, 0.13, 0.87, 0.022, "duvet"), (0.10, 0.90, 0.13, 0.45, 0.023, "teal"), (0.22, 0.42, 0.36, 0.60, 0.024, "coral"), (0.60, 0.84, 0.40, 0.50, 0.024, "slate")):
+                self.box("print", *spot(a * wide, b * wide, 0.02, out), z + c * high, z + d * high, mat)
+        elif kind == "curtains":  # drawn aside, in folds
+            for a, b in item["runs"]:
+                if self.cut is not None and self.cut < 2.2:
+                    continue
+                n, spots = max(8, round((b - a) / 0.012)), []
+                for back in (0.0, 0.008):  # both sides of the cloth
+                    for k in range(n + 1):
+                        u, d = a + (b - a) * k / n, -WALL - 0.075 + back + 0.026 * math.sin(k * 0.012 * math.tau / 0.085)
+                        x0, t0, _, _ = self.wall_spot(item["wall"], u, u, d, d)
+                        spots.append((x0, t0))
+                m = n + 1
+                verts = [self.f(*self.at(x, t, z)) for z in (item["foot"], 2.14) for x, t in spots]
+                faces = [(k, k + 1, 2 * m + k + 1, 2 * m + k) for k in range(n)] + [(m + k + 1, m + k, 3 * m + k, 3 * m + k + 1) for k in range(n)]
+                faces += [(m + k, m + k + 1, k + 1, k) for k in range(n)] + [(2 * m + k, 2 * m + k + 1, 3 * m + k + 1, 3 * m + k) for k in range(n)] + [(0, 2 * m, 3 * m, m), (n, m + n, 3 * m + n, 2 * m + n)]
+                self.add_mesh("curtain", verts, faces, item["color"], smooth=True)
+                self.box("curtain rail", *self.wall_spot(item["wall"], a - 0.03, b + 0.03, -WALL - 0.075, -WALL - 0.055), 2.145, 2.16, "black")
+        elif kind == "hood":
+            self.box("hood", x - 0.30, t - 0.34, x + 0.30, t, z, z + 0.05, "steel")
+            self.box("hood", x - 0.13, t - 0.24, x + 0.13, t, z + 0.05, 2.19, "steel")
+        elif kind == "oven":
+            self.box("oven", x - 0.285, t - 0.016, x + 0.285, t, 0.13, 0.71, "black")
+            self.box("oven window", x - 0.21, t - 0.020, x + 0.21, t - 0.016, 0.24, 0.56, "slate")
+            self.box("oven panel", x - 0.285, t - 0.018, x + 0.285, t, 0.73, 0.855, "steel")
+            for k in (-0.21, -0.13, 0.13, 0.21):
+                self.tube("knob", [(x + k, t - 0.018, 0.79), (x + k, t - 0.045, 0.79)], 0.018, "black")
+            self.tube("oven grip", [(x - 0.22, t - 0.05, 0.64), (x + 0.22, t - 0.05, 0.64)], 0.008, "steel")
+        elif kind == "grips":  # of the fridge and the drawers
+            for x0, t0, x1, t1, z0, z1 in item["boxes"]:
+                self.box("cabinet grip", x0, t0, x1, t1, z0, z1, "black")
+        elif kind == "kettle":
+            self.lathe("kettle", x, t, z, [(0.0, 0.0), (0.085, 0.0), (0.09, 0.05), (0.07, 0.13), (0.03, 0.155), (0.012, 0.175), (0.0, 0.18)], "steel")
+            self.tube("kettle grip", [(x - 0.07, t, z + 0.12), (x - 0.06, t, z + 0.22), (x + 0.06, t, z + 0.22), (x + 0.07, t, z + 0.12)], 0.007, "black")
+        elif kind == "pan":
+            self.lathe("pan", x, t, z, [(0.0, 0.0), (0.10, 0.0), (0.105, 0.11), (0.098, 0.11), (0.095, 0.02), (0.0, 0.02)], "coral")
+        elif kind == "shelf":  # plates, glasses and jars over the worktop
+            for h in (0.0, 0.32):
+                self.box("wall shelf", x, t - 0.21, x + item["wide"], t, z + h, z + h + 0.022, "wood")
+            for k in range(6):
+                self.lathe("plate", x + 0.14, t - 0.11, z + 0.022 + 0.011 * k, [(0.0, 0.0), (0.06, 0.0), (0.095, 0.014), (0.0, 0.010)], "ceramic")
+            for k in range(3):
+                self.lathe("mug", x + 0.31 + 0.10 * (k % 2), t - 0.07 - 0.075 * (k // 2 + k % 2), z + 0.022, [(0.0, 0.0), (0.034, 0.0), (0.038, 0.085), (0.032, 0.085), (0.03, 0.01), (0.0, 0.01)], ("ceramic", "teal", "mustard")[k], 16)
+            for k in range(4):
+                self.lathe("jar", x + 0.08 + 0.115 * k, t - 0.10, z + 0.342, [(0.0, 0.0), (0.045, 0.0), (0.045, 0.12 + 0.03 * (k % 2)), (0.03, 0.14 + 0.03 * (k % 2)), (0.0, 0.14 + 0.03 * (k % 2))], ("wood", "linen", "coral", "wood")[k], 16)
+        elif kind == "board":  # a chopping board that leans on the wall
+            self.soft("chopping board", x, t, x + 0.022, t + 0.26, z, z + 0.36, "wood", 0.008)
+        elif kind == "logs":
+            for x0, x1 in ((x - 0.21, x - 0.19), (x + 0.19, x + 0.21)):
+                self.box("log rack", x0, t, x1, t + 0.30, 0.012, 0.62, "black")
+            self.box("log rack", x - 0.21, t, x + 0.21, t + 0.30, 0.012, 0.03, "black")
+            for row in range(5):
+                for k in range(4 - row % 2):
+                    r = 0.043 + 0.005 * ((3 * row + k) % 2)
+                    self.tube("log", [(x - 0.137 + 0.046 * (row % 2) + 0.091 * k, t + 0.01 + 0.012 * (k % 2), 0.078 + 0.082 * row), (x - 0.137 + 0.046 * (row % 2) + 0.091 * k, t + 0.29 - 0.01 * (row % 2), 0.078 + 0.082 * row)], r, "wood")
+        elif kind == "coats":
+            for a, wide, low, mat in ((0.09, 0.27, 0.84, "mustard"), (0.41, 0.26, 0.92, "slate"), (0.72, 0.22, 1.08, "coral")):
+                self.soft("coat", x + a, t - 0.16, x + a + wide, t - 0.05, low, 1.60, mat, 0.045)
+                for u in (x + a - 0.035, x + a + wide - 0.045):
+                    self.soft("sleeve", u, t - 0.15, u + 0.08, t - 0.06, low + 0.10, 1.56, mat, 0.035)
+        elif kind == "shoes":
+            for k, mat in enumerate(("slate", "linen", "teal")):
+                for side in (0, 0.115):
+                    u = x + 0.06 + 0.29 * k + side
+                    self.soft("shoe", u, t - 0.30, u + 0.095, t - 0.03, 0.17, 0.235, mat, 0.03)
+                    self.soft("shoe", u + 0.005, t - 0.14, u + 0.09, t - 0.03, 0.20, 0.275, mat, 0.03)
+            for side in (0, 0.13):  # rubber boots on the floor
+                self.soft("boot", x - 0.02 + side, t - 0.62, x + 0.085 + side, t - 0.36, 0.0, 0.09, "mustard", 0.035)
+                self.soft("boot", x - 0.02 + side, t - 0.475, x + 0.085 + side, t - 0.36, 0.05, 0.33, "mustard", 0.035)
+        elif kind == "mat":
+            x1, t1 = item["to"]
+            self.box("door mat", x, t, x1, t1, 0.0, 0.014, "slate")
+        elif kind == "towels":
+            self.tube("towel rail", [(x, t - 0.05, 1.40), (x + 0.52, t - 0.05, 1.40)], 0.008, "steel")
+            for u in (x, x + 0.52):
+                self.tube("towel rail", [(u, t, 1.40), (u, t - 0.05, 1.40)], 0.007, "steel")
+            for a, low, mat in ((0.03, 0.72, "ceramic"), (0.275, 0.84, "teal")):
+                self.soft("towel", x + a, t - 0.075, x + a + 0.215, t - 0.025, low, 1.415, mat, 0.012)
+        elif kind == "wash bowl":
+            self.lathe("wash bowl", x, t, z, [(0.0, 0.0), (0.12, 0.0), (0.185, 0.06), (0.205, 0.125), (0.197, 0.125), (0.17, 0.065), (0.10, 0.02), (0.0, 0.016)], "ceramic", 36)
+            self.tube("basin tap", [(x + 0.27, t - 0.06, z), (x + 0.27, t - 0.06, z + 0.24), (x + 0.16, t - 0.03, z + 0.24), (x + 0.16, t - 0.03, z + 0.215)], 0.011, "steel")
+            self.lathe("soap", x - 0.30, t - 0.04, z, [(0.0, 0.0), (0.032, 0.0), (0.032, 0.12), (0.012, 0.135), (0.012, 0.17), (0.0, 0.17)], "teal", 16)
+        else:
+            raise ValueError(kind)
+
     def build(self):
         self.shell()
         self.partitions()
@@ -471,6 +628,8 @@ class Cabin(Builder):
         self.loft()
         for item in PLAN["furniture"]:
             self.furnish(item)
+        for item in PLAN["decor"]:
+            self.decorate(item)
 
 
 class Storage(Builder):

@@ -55,8 +55,12 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 
 `--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. It is a sketch to discuss, not an approved design. Everything lies as low as it can: the deck is level with the boards of today's terrace and the cabin floor 3 cm over it, and the storage floor is still above the highest storm surge in 200 years as the sea stands now.
 
+| From the lawn | The living room |
+| --- | --- |
+| ![The new cabin from the lawn](renders/lawn-new.jpg) | ![The living room of the new cabin](renders/living-new.jpg) |
+
 - `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
-- `new_cabin.py` builds the cabin from that file.
+- `new_cabin.py` builds the cabin from that file. What is listed under `decor` there, such as lamps, coats and firewood, is only in the 3D model: it makes the rooms look lived in and their size easy to judge. The garden table and the grill are the ones on today's terrace, and the table stands where it stands now.
 - `new_site.py` places the cabin on the plot, and works out the ground, the deck and the pipes round it.
 - `digging.py` works out what has to be dug and blasted for it: see [The groundwork](#the-groundwork).
 - `ground.py` puts a survey of the plot in place of the national ground data. See [Better ground](../drawings/README.md#better-ground).
@@ -98,12 +102,14 @@ How thick the soil is makes little difference to how much goes out in all, but a
 
 `web/cabin.html` shows three stages in the browser, and you can switch between them from the same spot: the cabin as it is today, the groundwork, and the new cabin. You can circle around any point from near or far, walk through the rooms, look down into them with the roof off, or see the pipes through the ground. It is made for a touchpad and for a phone: drag to turn, pinch or scroll to zoom, and double-tap a point to circle around it. `Walk` puts you on your feet, and zooming out takes you up again. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
 
+Pictures get coarse when you come close. There the page lays a finer grain over them, of wood, rock, crushed stone, grass or cloth (`grain.py`), and puts up tufts of grass, bilberry and heather round your feet (`plant.py`). They take their colour and their light from the ground they stand on, and grow only where the model has lawn or heath. A phone gets fewer of them, and a slow machine does without.
+
 ```sh
 blender/bake.sh ~/bake
 uv run --no-project --with pillow --with numpy python blender/web_pack.py ~/bake/raw web/public/cabin
 ```
 
-`bake.sh` builds the three scenes and works out the light with `web_model.py`, one part at a time, on an NVIDIA card. That takes more than half an hour. It keeps its raw files, so after a change to the ground, the deck or the garden `blender/bake.sh ~/bake outdoors` is enough, and after a small one only the parts it touches, for instance `blender/bake.sh ~/bake scenes lists new:yard`. `web_pack.py` packs the result for the page. What belongs to one stage only is fetched when it is wanted.
+`bake.sh` builds the three scenes and works out the light with `web_model.py`, one part at a time, on an NVIDIA card. That takes the better part of an hour. It keeps its raw files, so after a change to the ground, the deck or the garden `blender/bake.sh ~/bake outdoors` is enough, and after a small one only the parts it touches, for instance `blender/bake.sh ~/bake scenes lists new:yard`. `web_pack.py` packs the result for the page. What belongs to one stage only is fetched when it is wanted.
 
 The trees are built from twig and bark pictures in a separate project. Without them the scene is made with no trees.
 
