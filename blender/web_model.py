@@ -258,7 +258,8 @@ def tidy(obj):
         numbers, areas = zip(*parts[i])
         front = back = tries = 0
         most = max(least, min(400, sum(areas) / 0.004))  # so that a strip of a wall that shows beside a door is found too
-        while tries < 5 or (front == back and tries < 16) or (front == back == 0 and tries < most):
+        # When you get out from both sides, as through a slit under a roof, it takes more tries to be sure which side is the outer one.
+        while tries < 5 or (front == back and tries < 16) or (front == back == 0 and tries < most) or (front and back and tries < 80 and (front - back) ** 2 < 12 * (front + back)):
             a, b, c = (Vector(points_[v]) for v in shapes[rng.choices(numbers, areas)[0]])
             u, v = chance(), chance()
             if u + v > 1:
@@ -470,7 +471,7 @@ def halved(a):
 # what the page shows from close by, when the picture gets coarse: see grain.py. The number is kept with every corner.
 GRAIN = {"wood": 1, "painted": 2, "rock": 3, "gravel": 4, "cloth": 5, "felt": 6, "cast": 7, "steel": 8}  # steel pans have no grain, but the page has to know which way up they lie
 MADE_OF = {**dict.fromkeys(("old planks", "grey boards", "weathered", "deck", "terrace", "slats", "oak", "pine", "wood", "plank", "tub"), "wood"),
-           **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate"), "painted"),
+           **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate", "red paint"), "painted"),
            **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock"), "rock"), "gravel": "gravel", "steel pans": "steel", "mortar": "cast", "concrete": "cast", "fibre cement": "cast",
            **dict.fromkeys(("sofa", "linen", "duvet", "rug", "curtain", "old curtain", "cushion"), "cloth"), **dict.fromkeys(("felt", "old felt", "shingle", "tiles"), "felt")}
 LEVEL_BOARDS = ("white boards", "slats", "white wall")  # their joints run along the first side of a surface, not up from it
