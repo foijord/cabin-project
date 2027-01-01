@@ -26,6 +26,8 @@ export interface Room {
 }
 export interface Model {
   gain: Record<string, number>;
+  /** The way to the sun, and how much red, green and blue there is of each part of a clear sky. */
+  sky: { sun: [number, number, number]; clear: [number, number, number][] };
   /** What the page calls a file: the name it has, which changes with what is in it, and its size. */
   files: Record<string, [name: string, size: number]>;
   shapes: Record<string, Shape>;

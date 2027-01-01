@@ -104,6 +104,8 @@ How thick the soil is makes little difference to how much goes out in all, but a
 
 Pictures get coarse when you come close. There the page lays a finer grain over them, of wood, rock, crushed stone, grass or cloth (`grain.py`), and puts up tufts of grass, bilberry and heather round your feet (`plant.py`). They take their colour and their light from the ground they stand on, and grow only where the model has lawn or heath. A phone gets fewer of them, and a slow machine does without.
 
+The sky is not a picture but a formula, which `web_pack.py` fits to Blender's sky: a compressed picture of something that smooth gets streaks. The picture all the way round holds only the bay and the land in front of it.
+
 ```sh
 blender/bake.sh ~/bake
 uv run --no-project --with pillow --with numpy python blender/web_pack.py ~/bake/raw web/public/cabin

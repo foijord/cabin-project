@@ -71,7 +71,7 @@ async function start() {
   const plain = new THREE.DataArrayTexture(new Uint8Array(6).fill(128), 1, 1, 6); // until the grain is there: no lighter and no darker
   plain.format = THREE.RedFormat;
   plain.needsUpdate = true;
-  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
+  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
   const uses = new Map<string, THREE.IUniform[]>(); // where each picture is shown, to put a sharper one in its place
   const groups: Record<Version, THREE.Group> = { whole: new THREE.Group(), hems: new THREE.Group(), rooms: new THREE.Group() };
   const fresh = new THREE.Group(); // what there is only with the new cabin

@@ -60,11 +60,17 @@ mat3x2 flatOn(vec3 n) {
 }`;
 
 const SKY = /* glsl */ `
-uniform sampler2D sky; uniform float skyGain;
+uniform sampler2D sky; uniform float skyGain; uniform vec3 clear[18], sun;
 vec3 skyIn(vec3 d) {
-  float up = asin(clamp(d.z, -1.0, 1.0)) / 1.5707963; // the picture has most of its rows close to the horizon
-  vec2 at = vec2(0.5 + atan(d.x, d.y) / 6.2831853, 0.5 - 0.5 * sign(up) * sqrt(abs(up)));
-  return lightIn(textureLod(sky, at, 0.0).rgb, skyGain);
+  float up = asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, row = sign(up) * sqrt(abs(up)); // the picture has most of its rows close to the horizon
+  // how much of the sky is seen past the land: 1 where there is nothing else
+  vec3 share = lightIn(textureLod(sky, vec2(0.5 + atan(d.x, d.y) / 6.2831853, 0.5 - 0.5 * row), 0.0).rgb * sqrt(skyGain / (1.0 + skyGain)), skyGain);
+  share = mix(share, vec3(1.0), smoothstep(0.70, 0.86, min(share.r, min(share.g, share.b)))); // close to the trees, compression leaves bare sky a step or two short of white
+  // the clear sky itself, as clear_sky() in web_pack.py has it: a picture of it would show streaks
+  float towards = dot(d, sun), glow = pow(1.5776 - 1.52 * towards, -1.5), high = max(row, 0.17);
+  vec3 light = vec3(0.0);
+  for (int i = 5; i >= 0; i--) light = light * high + clear[i] + clear[i + 6] * towards * towards + clear[i + 12] * glow;
+  return share * light;
 }`;
 
 /** The surface of the sea: ripples, the shore and sky mirrored in them, and what lies below seen through it. */
@@ -125,6 +131,9 @@ export interface Shared {
   /** How much each picture's dark parts were lifted when it was packed. */
   gain: Record<string, number>;
   sky: THREE.Texture;
+  /** What a clear sky is made of, and where the sun stands. */
+  clear: { value: THREE.Vector3[] };
+  sun: { value: THREE.Vector3 };
   /** What the sea mirrors, and how to find a spot in that picture. */
   reflection: { value: THREE.Texture };
   project: { value: THREE.Matrix4 };
@@ -133,7 +142,7 @@ const sea = (shared: Shared) => ({ reflection: shared.reflection, project: share
 
 function material(shared: Shared, brightness: Brightness, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string, more: Partial<THREE.ShaderMaterialParameters> = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { brightness: eye[brightness], gain: { value: 1 }, skyGain: { value: shared.gain.horizon }, mirror: eye.mirror, ...uniforms },
+    uniforms: { brightness: eye[brightness], gain: { value: 1 }, skyGain: { value: shared.gain.horizon }, clear: shared.clear, sun: shared.sun, mirror: eye.mirror, ...uniforms },
     vertexShader,
     fragmentShader: SHOW + fragmentShader,
     side: THREE.DoubleSide,

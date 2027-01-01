@@ -324,7 +324,7 @@ class OldCabin:
         self.plank("lower step front", -6.0, 1.99, 0.02, 0.05, DECK, LOW_STEP - 0.03)
         self.plank("lower step side", 1.96, 1.99, FRONT + 0.02, 0.05, DECK, LOW_STEP - 0.03)
         # the low white wall on the rock to the west, with its post and the three birds
-        self.solid("porch side wall", [(-6.55, -0.95, 4.0), (-6.55, -5.2, 4.0), (-6.55, -5.2, 5.90), (-6.55, -3.4, 5.90), (-6.55, -2.3, 5.66), (-6.55, -0.95, 5.32)], 0.17, "white")
+        self.solid("porch side wall", [(-6.55, -5.2, 4.0), (-6.55, -0.95, 4.0), (-6.55, -0.95, 5.32), (-6.55, -2.3, 5.66), (-6.55, -3.4, 5.90), (-6.55, -5.2, 5.90)], 0.17, "white")
         self.box("porch corner post", -6.78, -6.68, -1.02, -0.90, 5.32, 5.83, "black")
         self.box("porch corner post", -6.68, -6.60, -1.02, -0.90, 5.32, 5.83, "white")
         for y, z, size in ((-1.64, 5.36, 0.16), (-1.42, 5.24, 0.12), (-1.24, 5.13, 0.11)):

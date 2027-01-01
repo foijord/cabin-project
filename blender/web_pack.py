@@ -24,7 +24,7 @@ import new_site
 
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
-GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
+GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0, "horizon": 5.0, "cabin-out": 6.0, "today-house": 6.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
 Image.MAX_IMAGE_PIXELS = None
 site = json.loads((Path(__file__).resolve().parent / "site.json").read_text())
 
@@ -77,15 +77,50 @@ def seen_from_above(name):
     return save(name, squeeze(name, light), 88)
 
 
+LOWEST = 0.17  # 2.6 degrees up: below that you see land nearly everywhere, and the formula stays as it is there
+
+
+def clear_sky(row, turn, sun):
+    """What the light of a clear sky is made of, for the places of a picture of the whole round: row 0 is the horizon and 1 straight up, turn is from north by east.
+    The air scatters light evenly and to both sides, and dust scatters it forwards, which is the glow round the sun; each of them changes with the height.
+    skyIn() in looks.ts is the same formula."""
+    high = np.pi / 2 * row * abs(row)
+    towards = np.cos(high) * np.sin(turn) * sun[0] + np.cos(high) * np.cos(turn) * sun[1] + np.sin(high) * sun[2]
+    powers = np.broadcast_to(np.maximum(row, LOWEST), towards.shape)[..., None] ** np.arange(6)
+    return np.concatenate([powers, powers * (towards**2)[..., None], powers * ((1.5776 - 1.52 * towards) ** -1.5)[..., None]], -1)
+
+
+def turns(wide):
+    """Which way each column of a picture of the whole round looks, from north by east."""
+    return (np.arange(wide) + 0.5) / wide * 2 * np.pi - np.pi
+
+
+def measure_sky(raw):
+    """How much there is of each part of clear_sky(), in red, green and blue."""
+    light = raw["sky"][: raw["sky"].shape[0] // 2].astype("f8")
+    height = 1 - (np.arange(len(light)) + 0.5) / len(light)
+    light, height = light[height > LOWEST**2], height[height > LOWEST**2]
+    made_of = clear_sky(np.sqrt(height)[:, None], turns(light.shape[1])[None], raw["sun"])
+    fair = (np.sqrt(np.maximum(np.cos(height * np.pi / 2), 0.25))[:, None] / light.mean(-1))[..., None]  # parts of the sky count by their size, and dark ones as much as bright ones
+    clear = np.linalg.lstsq((made_of * fair).reshape(-1, 18), (light * fair).reshape(-1, 3), rcond=None)[0]
+    off = abs(made_of @ clear / light - 1)
+    print(f"the formula for the sky is {100 * np.sqrt((off**2).mean()):.1f} % off, and less than {100 * np.quantile(off, 0.999):.1f} % nearly everywhere")
+    return clear
+
+
 def horizon(name):
-    """The whole round, with most of its rows close to the horizon, where there is something to see: the height goes with the square of the row."""
-    light = np.load(RAW / f"{name}.npz")["light"].astype("f4")
-    tall = light.shape[0]
-    row = (np.arange(tall // 2) + 0.5) / (tall // 2) * 2 - 1
-    at = np.clip((np.sign(row) * row**2 + 1) / 2 * tall - 0.5, 0, tall - 1)
+    """The bay and the land all the way round, as the share of the sky's light that is seen there, so that bare sky is plain white. The sky itself is a formula:
+    in a compressed picture it gets streaks. Most rows are close to the horizon, where there is something to see: the height goes with the square of the row."""
+    land = np.load(RAW / f"{name}.npz")["land"].astype("f4")
+    tall = land.shape[0]
+    row = 1 - (np.arange(tall // 2) + 0.5) / (tall // 2) * 2
+    at = np.clip((1 - np.sign(row) * row**2) / 2 * tall - 0.5, 0, tall - 1)
     low = np.floor(at).astype(int)
     part = (at - low)[:, None, None]
-    return save(name, squeeze(name, light[low] * (1 - part) + light[np.minimum(low + 1, tall - 1)] * part), 93)
+    seen = land[low] * (1 - part) + land[np.minimum(low + 1, tall - 1)] * part
+    share = np.stack([line[:, :3] / (clear_sky(np.full(1, r), turns(land.shape[1]), sky["sun"]) @ sky["clear"]) + 1 - line[:, 3:] for r, line in zip(row, seen)])
+    x = gain(name) * np.clip(share, 0, 1)
+    return save(name, (np.sqrt(x / (1 + x) * (1 + 1 / gain(name))) * 255).round().astype("u1"), 93)
 
 
 def run_out(sheet):
@@ -198,6 +233,8 @@ for file in sorted(RAW.glob("*.npz")):
 if "dig" in packs:
     for name, (rows, index) in digging.blocks().items():
         packs["dig"].shape(f"dig-{name}", np.column_stack([rows, np.zeros(len(rows))]) / (1, 1, 1, digging.THICKEST, 1), index.ravel(), "uv")
+with np.load(RAW / "horizon.npz") as raw:
+    sky = {"sun": raw["sun"], "clear": measure_sky(raw)}
 jobs["grain"] = lambda name: save(name, np.repeat(grain.sheet()[..., None], 3, -1), 72)
 with ThreadPoolExecutor(5) as pool:
     for (name, _), size in zip(jobs.items(), pool.map(lambda job: job[1](job[0]), jobs.items())):
@@ -255,6 +292,7 @@ deck, floor, store = nc.levels(site["boards"])
 own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
 model = {
     "gain": {name: gain(name) for name in jobs},
+    "sky": {name: value.round(5).tolist() for name, value in sky.items()},
     "shapes": packs["new"].items,
     # the other stages: the shapes that are only there, and which part of the ground the picture from above covers
     "stages": {name: {"shapes": packs[name].items, "above": np.load(RAW / f"{name}-above-near.npz")["window"].tolist()} for name in STAGES},

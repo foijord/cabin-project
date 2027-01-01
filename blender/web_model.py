@@ -861,7 +861,7 @@ def trees():
 
 
 def horizon():
-    """The sky, the bay and the land across it, all the way round."""
+    """The bay and the land across it, all the way round, and the clear sky behind them by itself, which web_pack.py turns into a formula."""
     use_gpu(64)
     keep = {WATER, FAR, *[o for o in TREES if math.hypot(*o.matrix_world.translation.xy) > 165]}
     for obj in scene.objects:
@@ -871,8 +871,11 @@ def horizon():
     camera.data.type, camera.data.clip_start, camera.data.clip_end = "PANO", 0.1, 9000
     camera.data.panorama_type = "EQUIRECTANGULAR"
     camera.location, camera.rotation_euler = (-2, 8, 6.5), (math.pi / 2, 0, 0)  # north in the middle
-    light = picture("horizon", 8192, 4096, 64)[..., :3]
-    np.savez(OUT / "horizon.npz", light=light.astype("f2"))
+    land = picture("horizon", 8192, 4096, 64, alpha=True)
+    for obj in keep:
+        obj.hide_render = True
+    sky = picture("sky", 512, 256, 1)[..., :3]
+    np.savez(OUT / "horizon.npz", land=land.astype("f2"), sky=sky.astype("f2"), sun=np.array(scene.objects["sun"].matrix_world.col[2][:3]))
     print(f"PIECE horizon, {time.time() - started:.0f} s")
 
 
