@@ -37,33 +37,36 @@ header {
   position: fixed;
   top: 14px;
   left: 14px;
-  max-width: min(330px, calc(100vw - 28px));
-  padding: 10px 16px 12px;
-  border-radius: 14px;
+  max-width: min(250px, calc(100vw - 76px));
+  padding: 6px 11px 7px;
+  border-radius: 10px;
   background: var(--paper);
-  box-shadow: 0 10px 30px rgba(28, 44, 40, 0.18);
+  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.16);
   pointer-events: none;
 }
 
 h1 {
   margin: 0;
-  font: 600 1.5rem/1.15 Palatino, "Palatino Linotype", "Iowan Old Style", Georgia, serif;
+  font: 600 1.0625rem/1.2 Palatino, "Palatino Linotype", "Iowan Old Style", Georgia, serif;
   letter-spacing: -0.02em;
 }
 
+#loading h1, #problem h1 { font-size: 1.5rem; }
+
 header p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--soft);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 summary {
   width: fit-content;
-  margin: 0 -10px -8px;
-  padding: 10px;
+  margin: 0 -8px -6px;
+  padding: 6px 8px;
   border-radius: 8px;
   color: var(--pine);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   pointer-events: auto;
@@ -80,18 +83,18 @@ nav {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 0 0 max(12px, env(safe-area-inset-bottom));
+  padding: 0 0 max(8px, env(safe-area-inset-bottom));
 }
 
 #hint {
   width: fit-content;
   max-width: calc(100vw - 28px);
-  margin: 0 auto 10px;
-  padding: 7px 14px;
+  margin: 0 auto 7px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: rgba(20, 32, 29, 0.72);
   color: #fff;
-  font-size: 0.875rem;
+  font-size: 0.75rem;
   text-align: center;
   pointer-events: none;
   transition: opacity 0.6s;
@@ -109,9 +112,9 @@ nav {
   display: flex;
   flex: 1;
   min-width: 0;
-  gap: 8px;
+  gap: 5px;
   overflow-x: auto;
-  padding: 2px 14px 4px 10px;
+  padding: 2px 14px 4px 8px;
   scrollbar-width: none;
   mask-image: linear-gradient(90deg, transparent, #000 10px);
 }
@@ -120,16 +123,16 @@ nav {
 
 button {
   flex: none;
-  min-height: 44px;
-  padding: 0 16px;
+  min-height: 24px;
+  padding: 0 9px;
   border: 0;
   border-radius: 999px;
   background: var(--paper);
-  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.2);
+  box-shadow: 0 3px 10px rgba(28, 44, 40, 0.18);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
-  font-size: 0.9375rem;
+  font-size: 0.7188rem;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -145,7 +148,7 @@ button[aria-pressed="true"] {
 #walk {
   margin-top: 2px;
   background: #fff;
-  box-shadow: inset 0 0 0 2px var(--pine), 0 6px 18px rgba(28, 44, 40, 0.3);
+  box-shadow: inset 0 0 0 1.5px var(--pine), 0 3px 10px rgba(28, 44, 40, 0.24);
   color: var(--pine);
 }
 
@@ -167,29 +170,61 @@ button:focus-visible {
   }
   #places {
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 4px;
     padding-right: 0;
     mask-image: none;
   }
-  button { min-height: 38px; padding: 0 13px; }
 }
+
+/* hides all the rest, and brings it back */
+#bare {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+#bare svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#bare .off { display: none; }
+
+#bare[aria-pressed="true"] {
+  background: rgba(246, 241, 232, 0.55);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+#bare[aria-pressed="true"] .off { display: inline; }
+
+.bare header, .bare nav, .bare #labels { display: none; }
 
 /* one of a few: which stage to show, and which step of the groundwork */
 .choice {
   display: flex;
   width: fit-content;
   max-width: calc(100vw - 28px);
-  margin: 0 auto 10px;
-  padding: 4px;
-  gap: 2px;
+  margin: 0 auto 6px;
+  padding: 3px;
+  gap: 1px;
   border-radius: 999px;
   background: var(--paper);
-  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.24);
+  box-shadow: 0 3px 10px rgba(28, 44, 40, 0.2);
 }
 
 .choice button {
-  min-height: 40px;
-  padding: 0 18px;
+  min-height: 24px;
+  padding: 0 11px;
   background: transparent;
   box-shadow: none;
 }
@@ -211,18 +246,18 @@ button:focus-visible {
 @keyframes waiting { to { opacity: 0.35; } }
 
 #dig {
-  width: min(430px, calc(100vw - 28px));
-  margin: 0 auto 10px;
-  padding: 6px 12px 10px;
-  border-radius: 16px;
+  width: min(330px, calc(100vw - 28px));
+  margin: 0 auto 7px;
+  padding: 4px 9px 7px;
+  border-radius: 12px;
   background: var(--paper);
-  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.24);
+  box-shadow: 0 3px 10px rgba(28, 44, 40, 0.2);
   text-align: center;
 }
 
 #steps {
   width: 100%;
-  margin-bottom: 6px;
+  margin-bottom: 3px;
   padding: 0;
   background: none;
   box-shadow: none;
@@ -236,18 +271,18 @@ button:focus-visible {
 #steps button::before {
   content: "";
   display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: 7px;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
   border: 1.5px solid #fff;
   border-radius: 3px;
   background: var(--color);
   vertical-align: -1px;
 }
 
-#dig p { margin: 0; font-size: 0.9375rem; }
+#dig p { margin: 0; font-size: 0.75rem; line-height: 1.4; }
 
-#dig #dig-note { margin-top: 3px; color: var(--soft); font-size: 0.8125rem; }
+#dig #dig-note { margin-top: 2px; color: var(--soft); font-size: 0.6875rem; }
 
 /* the point you circle around, shown while you turn or zoom */
 #pivot {
@@ -281,11 +316,11 @@ button:focus-visible {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.9);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.82);
   color: var(--soft);
-  font-size: 0.8125rem;
+  font-size: 0.6563rem;
   line-height: 1.25;
   text-align: center;
   white-space: nowrap;
@@ -298,25 +333,25 @@ button:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 2px 16px;
+  gap: 1px 12px;
   width: fit-content;
   max-width: calc(100vw - 28px);
-  margin: 0 auto 10px;
-  padding: 7px 16px;
-  border-radius: 14px;
+  margin: 0 auto 7px;
+  padding: 4px 11px;
+  border-radius: 10px;
   background: var(--paper);
-  box-shadow: 0 6px 18px rgba(28, 44, 40, 0.2);
+  box-shadow: 0 3px 10px rgba(28, 44, 40, 0.18);
   color: var(--ink);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
   pointer-events: none;
 }
 
 #legend span::before {
   content: "";
   display: inline-block;
-  width: 20px;
-  height: 6px;
-  margin-right: 7px;
+  width: 15px;
+  height: 5px;
+  margin-right: 5px;
   border-radius: 3px;
   background: var(--color);
   vertical-align: middle;
@@ -327,20 +362,26 @@ button:focus-visible {
   color: var(--ink);
 }
 
+/* a thumb needs more to hit than a mouse or a touchpad does */
+@media (pointer: coarse) {
+  button, .choice button { min-height: 32px; font-size: 0.75rem; }
+  button { padding: 0 11px; }
+  .choice button { padding: 0 13px; }
+  #places { gap: 6px; }
+  #bare { width: 34px; min-height: 34px; }
+  #bare svg { width: 19px; }
+}
+
 @media (max-width: 700px) {
-  header { padding: 7px 14px 8px; }
-  h1 { font-size: 1.25rem; }
   header > p:not(.here) { display: none; } /* there is room for the size of a room, but not for more */
-  #labels div { padding: 1px 5px; }
-  .choice button { padding: 0 14px; }
 }
 
 @media (min-width: 760px) and (min-height: 501px) {
   #dig {
     position: fixed;
     top: 14px;
-    right: 14px;
-    width: 340px;
+    right: 50px; /* beside the button that hides it all */
+    width: 262px;
     margin: 0;
   }
 }
@@ -348,8 +389,6 @@ button:focus-visible {
 /* a phone held sideways: what does not fit below goes along the top */
 @media (max-height: 500px) {
   header > p { display: none; }
-  header { padding: 7px 14px 8px; }
-  h1 { font-size: 1.25rem; }
   #stages {
     position: fixed;
     top: 12px;
@@ -359,9 +398,9 @@ button:focus-visible {
   }
   #dig {
     position: fixed;
-    top: 66px;
+    top: 58px;
     right: 14px;
-    width: 236px;
+    width: 206px;
     margin: 0;
   }
   #steps { flex-wrap: wrap; }

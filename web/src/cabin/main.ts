@@ -257,7 +257,10 @@ async function start() {
   const onDeck = (p: THREE.Vector3) => [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]].some(([x, y]) => inside(deck, p.x + x, p.y + y));
   /** How high the eyes are above sea level for someone standing here. */
   const standing = (p: THREE.Vector3): number | null => {
-    if (inCabin(p)) return cabin.floor + (within(cabin, p)[2] > cabin.loft.floor + 0.2 ? cabin.loft.floor + 0.95 : 1.6);
+    if (inCabin(p)) {
+      const [, t, h] = within(cabin, p);
+      return cabin.floor + (h > cabin.loft.floor + 0.2 && t > cabin.loft.from ? cabin.loft.floor + 0.95 : 1.6); // the living room has nothing above it to stand on
+    }
     if (inStore(p)) return storage.floor + 1.55;
     if (stage === "new" && p.z > cabin.deck + 0.3 && onDeck(p)) return cabin.deck + 1.62; // also by the railing and the chairs
     if (atPlace(p)) {
@@ -428,6 +431,21 @@ async function start() {
   };
   const watch = new ResizeObserver(measure);
   for (const panel of [canvas, ...panels]) watch.observe(panel);
+
+  /** Nothing but the view: one tap hides the buttons, the panels and the labels, and the next one brings them back. */
+  const bare = $<HTMLButtonElement>("bare");
+  const strip = () => {
+    const on = document.body.classList.toggle("bare");
+    bare.setAttribute("aria-pressed", String(on));
+    const says = `${on ? "Show" : "Hide"} the buttons and labels`;
+    bare.setAttribute("aria-label", says);
+    bare.title = `${says} (H)`;
+    measure();
+  };
+  bare.addEventListener("click", strip);
+  addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() === "h" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) strip();
+  });
 
   /** What the line at the top says: the size of the room you are in, or else what this stage is about. */
   const facts = $("facts");
@@ -696,7 +714,7 @@ async function start() {
       const spot = new THREE.Vector3();
       const put = (far: number) => {
         spot.copy(aim).addScaledVector(way, far);
-        spot.z = inCabin(aim) || inStore(aim) ? aim.z + 0.5 : Math.max(aim.z, mover.ground(spot.x, spot.y)) + 0.8;
+        spot.z = inCabin(aim) || inStore(aim) ? aim.z + 0.3 : /* still under the roof, also along the low sides of the hems */ Math.max(aim.z, mover.ground(spot.x, spot.y)) + 0.8;
       };
       let far = Math.min(2.5, back.length());
       put(far);

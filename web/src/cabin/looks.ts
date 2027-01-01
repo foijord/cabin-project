@@ -80,21 +80,26 @@ vec3 skyIn(vec3 d) {
 /** Roofing of black steel, pressed like pans. What the picture has is the light it scatters, and that is little: what you see is mostly the sky mirrored in its waves, which changes as you move. */
 const STEEL = CLEAR + /* glsl */ `
 uniform vec3 ridge; // which way the ridges run, and how steep the roofs are
-const float WAVE = 0.183; // metres from one wave to the next, and they are counted from the middle of the scene. See pans() in build_scene.py
+const float WAVE = 0.183, ROW = 0.35, LIP = 0.03; // metres from one wave to the next, and they are counted from the middle of the scene; from one row to the next, and how high its lip is. See pans() in build_scene.py
 vec3 steel(vec3 c, vec3 p) {
   vec3 dx = dFdx(p), dy = dFdy(p), side = vec3(ridge.xy, 0.0), across = vec3(ridge.y, -ridge.x, 0.0), face = normalize(cross(dx, dy));
   face *= sign(face.z);
-  if (face.z < 0.6) return c * 0.5; // the lip of a row
+  float wide = length(dx), tall = length(dy), lip = 1.0 - step(0.6, face.z); // how large a spot this is on the roof, and whether it is the lip of a row
   vec3 out_ = normalize(vec3(0.0, 0.0, 1.0) + across * ridge.z * sign(dot(face, across))); // square to the slope, on whichever side of the ridge this is
   float turn = 6.2831853 * dot(p, side) / WAVE, high = 0.5 + 0.5 * cos(turn);
   float steep = -0.036 * 1.7 * pow(max(high, 0.001), 0.7) * 0.5 * sin(turn) * 6.2831853 / WAVE;
-  steep *= 1.0 - smoothstep(0.2, 0.55, max(length(dx), length(dy)) / WAVE); // too far away to see one wave from the next
-  vec3 n = normalize(out_ - side * steep), v = normalize(cameraPosition - p), r = reflect(-v, n);
+  vec3 v = normalize(cameraPosition - p);
+  float over = max(dot(out_, v), 0.01), thin = 1.0 - smoothstep(3.0, 9.0, ROW * over / min(wide, tall)); // 1 where a row takes up less than a few pixels, as when you look along the roof
+  steep *= (1.0 - lip) * (1.0 - 0.8 * thin) * (1.0 - smoothstep(0.2, 0.55, max(wide, tall) / WAVE)); // too far away to see one wave from the next
+  vec3 n = normalize(out_ - side * steep), r = reflect(-v, n);
   float up_ = asin(clamp(r.z, -1.0, 1.0)) / 1.5707963, lit = smoothstep(0.005, 0.012, dot(c, vec3(0.3, 0.6, 0.1)));
   vec3 round_ = clearSky(r, sign(up_) * sqrt(abs(up_))) * smoothstep(-0.05, 0.45, r.z); // low down it mirrors the dark trees
-  c += round_ * (0.032 + 0.45 * pow(1.0 - max(dot(n, v), 0.0), 5.0));
+  vec3 dark = c * 0.5;
+  c += round_ * (0.032 + 0.28 * pow(1.0 - max(dot(n, v), 0.0), 5.0));
   c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.45); // black paint takes on less of the blue than a mirror would
-  return c + lit * vec3(1.0, 0.94, 0.85) * 0.9 * pow(max(dot(r, sun), 0.0), 90.0);
+  c += lit * vec3(1.0, 0.94, 0.85) * 0.9 * pow(max(dot(r, sun), 0.0), 90.0);
+  float front = LIP * sqrt(1.0 - over * over);
+  return mix(c, dark, mix(lip, front / (ROW * over + front), thin)); // rows too thin to tell apart would flicker: there it is as dark as all its lips make it
 }`;
 
 /** The surface of the sea: ripples, the shore and sky mirrored in them, and what lies below seen through it. */
