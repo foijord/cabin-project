@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "blender"))
 import new_cabin as nc  # noqa: E402
 from digging import PIT, RING_OUT, STORE_PIT, STRIP_LOW, UNDERCUT, amounts, pipe_floor, pit, rock  # noqa: E402, F401
-from new_site import ACROSS, ARRIVAL_RISE, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
+from new_site import ACROSS, ARRIVAL_RISE, CLIMB, CLIMB_BOX, CLIMB_STEP, CLIMB_TREAD, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, PLACE, PLACE_BOX, PLACE_DECK, PLACE_EAVE, PLACE_RIDGE, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, UP, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
 
 PLAN = nc.PLAN
 HALF, LONG, WALL, OUT, SLOPE, CEILING = nc.HALF, nc.LONG, nc.WALL, nc.OUT, nc.SLOPE, nc.CEILING
@@ -96,7 +96,7 @@ def store_ceiling(t):
 # ---- the posts and beams of the deck; they have to be moved by hand when its outline changes, and `rules` below says so ----
 POSTS = [tuple(q) for q in PLAN["deck"]["posts"]]
 NUMBERED = [(f"{name}.{sum(q[0] == name for q in POSTS[: k + 1])}", x, t) for k, (name, x, t) in enumerate(POSTS)]
-_ROWS = [("TD1", -0.75, -6.0, 3.2), ("TD2", 0.80, -6.2, -3.55), ("TD2", -3.00, -5.15, -1.3), ("TD2", -5.25, -4.88, -1.3), ("TD2", -2.90, -1.3, 2.62), ("TD2", -4.80, -1.3, 2.60)]  # name, t, from x to x
+_ROWS = [("TD1", -0.75, -5.93, 3.2), ("TD2", 0.80, -5.97, -3.55), ("TD2", -3.00, -5.15, -1.3), ("TD2", -5.25, -4.88, -1.3), ("TD2", -2.90, -1.3, 2.62), ("TD2", -4.80, -1.3, 2.60)]  # name, t, from x to x
 
 
 def _beams():
@@ -332,14 +332,34 @@ def openings_of(room):
     return [h for side, (outer, lo, hi) in sides.items() if outer for h in PLAN["openings"][side] if h["from"] >= lo - 0.01 and h["to"] <= hi + 0.01]
 
 
+STANDING = 43.0  # m2 of the annex with its covered porch and the boathouse, which both stay; off the model from the photos, not surveyed
+
+
+def place_edges():
+    """The edges of the deck round the roofed place without a railing where the drop is more than 0.5 m."""
+    from shapely.geometry import LineString, box
+
+    safe, found = [LineString(PLACE["rails"]), box(*CLIMB_BOX)], []
+    for k, (a, b) in enumerate(zip(PLACE_DECK, [*PLACE_DECK[1:], PLACE_DECK[0]])):
+        edge = LineString([a, b])
+        for s in np.arange(0.1, edge.length, 0.1):
+            p = edge.interpolate(s)
+            side = np.array([b[1] - a[1], a[0] - b[0]]) / edge.length * 0.3
+            x, t = max(((p.x + side[0] * w, p.y + side[1] * w) for w in (1, -1)), key=lambda q: float(beside(*q, PLACE_DECK)))
+            if float(away(x, t, PLACE_BOX)) > 0 and min(q.distance(p) for q in safe) > 0.3 and UP - float(grade(x, t)) > 0.5:
+                found.append(f"corner {k} to {(k + 1) % len(PLACE_DECK)}, {UP - float(grade(x, t)):.2f} m down")
+                break
+    return found
+
+
 def open_edges():
     """The edges of the deck without a railing where the drop is more than 0.5 m."""
     from shapely.geometry import LineString, box
 
     middle, along, out, *_ = stair()
     half = along * PLAN["deck"]["stair"]["width"] / 2
-    tub = [own(*q[:2]) for q in site["tub_stairs"]["foot"]]
-    safe = [LineString(run) for run in rails()] + [LineString([middle - half, middle + half]), LineString([[float(v) for v in q] for q in tub])]  # railings and stairs
+    climb = [(CLIMB["foot"], CLIMB["from"]), (CLIMB["foot"], CLIMB["to"])]
+    safe = [LineString(run) for run in rails()] + [LineString([middle - half, middle + half]), LineString(climb)]  # railings and stairs
     found = []
     for k, (a, b) in enumerate(zip(DECK_RING, [*DECK_RING[1:], DECK_RING[0]])):
         edge = LineString([a, b])
@@ -432,15 +452,26 @@ def survey():
     cabin, store, deck = here(box(CABIN)), here(box(STORAGE)), here(DECK_RING)
     boat = Polygon([P["BBN"][:2], P["BBE"][:2], P["BBE"][:2] + P["BBW"][:2] - P["BBN"][:2], P["BBW"][:2]])
     sea = Polygon([*LINE, (-40, 10), (-20, 60), (30, 60)])  # the side of the building line where nothing may be built
-    new = unary_union([cabin, store, deck])
+    place = here(box(PLACE_BOX))
+    over = PLACE["over"]
+    its_roof = here(box((PLACE_BOX[0] - over["west"], PLACE_BOX[1] - over["sea"], PLACE_BOX[2] + over["east"], PLACE_BOX[3] + over["hill"])))
+    ridge, eave = P["AEA"][:2], P["ANE"][:2]  # the roof of the annex: its gable towards the decks, and how far it goes in from there
+    half, far = eave - ridge, P["AW3"][:2] - ridge
+    back = np.array([-half[1], half[0]]) / np.linalg.norm(half)
+    back = back * np.sign(far @ back) * 7.75
+    annex = Polygon([ridge - half, ridge + half, ridge + half + back, ridge - half + back])
+    new = unary_union([cabin, store, deck, place])
     s = 0.1
     xs, ts = np.meshgrid(np.arange(-12, 12, s), np.arange(-13, LONG + 7, s))
     old, dug, done = today(xs, ts), pit(xs, ts), grade(xs, ts)
-    kept = unary_union([boat, *[Polygon([q[:2] for q in site[name]]) for name in ("lower_deck", "upper_deck")]])
+    kept = unary_union([boat, annex.buffer(-0.6)])
     open_pit = [Point(*world(a, b)) for a, b in zip(xs[old - dug > 0.05][::3], ts[old - dug > 0.05][::3])]
     slope = (old - done > 0.03) & (away(xs, ts, CABIN) > BANK["strip"]) & (ts > np.where(xs < 0, *BANK_FROM))
     outside = np.array([[not parcel.contains(Point(*world(a, b))) for a in xs[0, ::5]] for b in ts[::5, 0]])
+    x0, t0, x1, t1 = PLACE_BOX
+    rim = [(x0 - 0.2, t) for t in np.arange(t0, t1, 0.1)] + [(x1 + 0.2, t) for t in np.arange(t0, t1, 0.1)] + [(x, t0 - 0.2) for x in np.arange(x0, x1, 0.1)] + [(x, t1 + 0.2) for x in np.arange(x0, x1, 0.1)]
     return {
+        "place to boundary": parcel.exterior.distance(place), "place to building line": line.distance(place), "place to annex": annex.distance(its_roof), "place over average ground": UP - float(np.mean(grade(*np.array(rim).T))),
         "cabin to boundary": parcel.exterior.distance(cabin), "deck to boundary": parcel.exterior.distance(deck), "cabin to building line": line.distance(cabin),
         "storage to building line": line.distance(store), "deck to building line": line.distance(deck), "storage to boathouse": boat.distance(store), "inside the plot": parcel.contains(new), "over the building line": sea.intersection(new).area,
         "dug m3": float(np.sum(old - dug) * s * s), "dug outside the plot m2": float(np.sum((old - dug)[::5, ::5][outside] > 0.05) * (5 * s) ** 2), "deepest dig": float(np.max(old - dug)), "digging to what stays": min(kept.distance(q) for q in open_pit), "refill under the floor m3": float(np.sum((pit(xs, ts, False) - dug)[(away(xs, ts, CABIN) == 0) & (away(xs, ts, STORAGE) > 0)]) * s * s), "ground lowered m3": float(np.sum(np.maximum(old - done, 0)) * s * s), "bank area m2": float(np.sum(np.hypot(1, np.hypot(*np.gradient(done, s)))[slope]) * s * s), "move for a slope of 1:1.5": move_for(1.5)} | bank()
@@ -475,10 +506,22 @@ def rules(f):
     most("Deck", AREA["deck"], 50.0, "zoning plan", " m2")
     out.append(("Everything inside the plot", f["inside the plot"], "", "boundary from the map, not surveyed"))
     most("Digging outside the plot", f["dug outside the plot m2"], 0.0, "", " m2")
-    least("Digging to the boathouse and the hot tub deck", f["digging to what stays"], 0.30, "both stay")
+    least("Digging to the boathouse and the annex", f["digging to what stays"], 0.30, "both stay")
     most("Slope of the path to the front door", 100 * ARRIVAL_RISE, 12.5, "1:8, easy to walk", " %")
     least("Level strip between the cabin and the slope behind it", f["level strip"], 0.55, "room for a ditch and to work on the wall")
     most("Built over the building line", f["over the building line"], 0.0, "line read off the map to about 0.1 m", " m2")
+    x0, t0, x1, t1 = PLACE_BOX
+    most("Roofed place outdoors", (x1 - x0) * (t1 - t0), 15.0, "zoning plan, 2.3: a shed of at most 15 m2, built and floor area both. Out to the posts; up to 1 m of roof outside them does not count", " m2")
+    most("Roofed place, ridge over average ground", PLACE_RIDGE + f["place over average ground"], 3.0, "zoning plan, 2.3")
+    most("Roofed place, eaves over average ground", PLACE_EAVE + f["place over average ground"], 2.5, "zoning plan, 2.3")
+    out.append(("Roofed place, its roof like the cabin's", PLACE["pitch"] == PLAN["pitch"], f"{PLACE['pitch']} degrees", "zoning plan, 2.3"))
+    most("Roofed place, top below the ridge of the cabin", UP + PLACE_RIDGE, RIDGE, "the user wants everything low")
+    least("Roofed place to the boundary", f["place to boundary"], 4.0, "boundary from the map, not surveyed")
+    least("Roofed place to the annex, roof to roof", f["place to annex"], 1.0, "SAK10 § 4-1, to build it without an application; the municipality decides if that goes")
+    least("Roofed place, under the front beam", PLACE["clear"], 2.0, "")
+    most("Everything built on the plot", AREA["inside"] + STANDING + (x1 - x0) * (t1 - t0), 200.0, "the zoning plan's number for this plot without parking; only 120 if the limit for a single cabin applies. The municipality has to answer", " m2")
+    out.append(("Railing wherever it is needed by the roofed place", not place_edges(), "; ".join(place_edges()), "TEK17 § 12-15: where the drop is more than 0.5 m"))
+    out.append(("Stairs up to it, easy to walk", CLIMB_STEP <= 0.17 and CLIMB_TREAD >= 0.279 and 0.60 <= 2 * CLIMB_STEP + CLIMB_TREAD <= 0.66, f"{CLIMB['risers']} steps of {CLIMB_STEP:.3f} m, {CLIMB_TREAD:.2f} m deep", "rule of thumb"))
     most("Storage headroom", STORE_HIGH[1], 1.90, "from 1.90 m it counts as floor area")
     most("Hems height", lining(0) - LOFT, 1.90, "from 1.90 m it counts as floor area")
     least("Room height, main floor", CEILING, 2.20, "TEK17 § 12-7")

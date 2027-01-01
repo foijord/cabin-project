@@ -7,7 +7,7 @@ Axes as in new_cabin.json: x across (east is plus), t inland from the inside of 
 import numpy as np
 
 import new_cabin as nc
-from new_site import CABIN, FLOOR, GRADE, STORAGE, STORE, away, beside, grade, own, pipes, pump_pipe, site, today, world
+from new_site import CABIN, CLIMB_BOX, FLOOR, GRADE, PLACE_BOX, PLACE_DECK, STORAGE, STORE, UP, away, beside, grade, own, pipes, pump_pipe, site, today, world
 
 SOIL = 0.20  # soil and roots over the rock
 GRAVEL = 0.30  # broken rock and gravel over it in the yard behind the cabin
@@ -15,7 +15,8 @@ ROCK_SIDE, SOIL_SIDE = 10.0, 1.0  # how steep the sides stand, in metres up for 
 PIT, FLOOR_LOW = -0.570, -0.370  # under the cabin: the bottom of the digging, and the top of the crushed stone on it
 STRIP_LOW = -1.100  # the underside of the foundation of the cabin
 STORE_PIT, STORE_LOW = STORE - 0.400, STORE - 0.250  # the same two under the storage
-ROOM_CABIN, ROOM_STORE = 0.6, 0.8  # space to work in beside the walls
+PLACE_PIT = UP - 0.30  # under the roofed place outdoors: 10 cm of crushed stone on the rock, and the slab on that
+ROOM_CABIN, ROOM_STORE, ROOM_PLACE = 0.6, 0.8, 0.3  # space to work in beside the walls
 RING_OUT = nc.OUT - 0.068  # the outside of the ring wall, flush with the wind barrier
 THICKEST = 3.0  # what the darkest colour on the page stands for, in metres of rock
 SWELL_ROCK, SWELL_SOIL, LORRY = 1.6, 1.25, 10.0  # how much more room it takes when it is loose, and what a lorry holds, m3
@@ -57,7 +58,8 @@ def pit(x, t, storage=True, trenches=True):
     rim = np.abs(np.maximum(np.maximum(-RING_OUT - x, x - RING_OUT), np.maximum(-nc.WALL + 0.068 - t, t - nc.LONG - nc.WALL + 0.068)) + 0.15)  # from the middle of the ring wall
     trench = _dug(x, t, STRIP_LOW - 0.15, np.maximum(rim - 0.50, 0))
     store = _dug(x, t, STORE_PIT, np.maximum(away(x, t, STORAGE) - ROOM_STORE, 0))
-    return np.minimum.reduce([today(x, t), grade(x, t), cabin, trench, *([pipe_floor(x, t)] if trenches else []), *([store] if storage else [])])
+    place = _dug(x, t, PLACE_PIT, np.maximum(away(x, t, PLACE_BOX) - ROOM_PLACE, 0))
+    return np.minimum.reduce([today(x, t), grade(x, t), cabin, trench, place, *([pipe_floor(x, t)] if trenches else []), *([store] if storage else [])])
 
 
 UNDERCUT = ROOM_STORE + (STRIP_LOW - 0.15 - STORE_PIT) / ROCK_SIDE  # so far from the storage the foundation of the cabin stands on ground that is filled up again
@@ -78,7 +80,7 @@ def dug(x, t):
 
 def amounts(step=0.05, trenches=True):
     """Cubic metres in the ground: rock and soil out, and what goes in again, with the loads for a lorry."""
-    x, t = np.meshgrid(np.arange(-12, 12, step), np.arange(-13, nc.LONG + 7, step))
+    x, t = np.meshgrid(np.arange(-13, 12, step), np.arange(-13, nc.LONG + 7, step))
     old, hard, dug, new = today(x, t), rock(x, t), pit(x, t, trenches=trenches), filled(x, t)
     whole = lambda a: float(np.sum(np.maximum(a, 0)) * step * step)
     out = {"rock": whole(np.minimum(hard, old) - dug), "soil": whole(old - np.maximum(dug, np.minimum(hard, old))), "fill": whole(new - dug), "deepest": float(np.max(old - dug)), "area": float(np.sum(old - dug > 0.03) * step * step)}
@@ -87,13 +89,14 @@ def amounts(step=0.05, trenches=True):
 
 
 def shares(step=0.05):
-    """The same for the storage with the tank room, and for the cabin, without the trenches for the pipes. What is left over is by the deck, the path and the slope."""
-    x, t = np.meshgrid(np.arange(-12, 12, step), np.arange(-13, nc.LONG + 7, step))
+    """The same for the storage with the tank room, for the cabin, and for the roofed place with its deck and stairs, without the trenches for the pipes. What is left over is by the deck, the path and the slope."""
+    x, t = np.meshgrid(np.arange(-13, 12, step), np.arange(-13, nc.LONG + 7, step))
     old, low, new = today(x, t), pit(x, t, trenches=False), filled(x, t)
     hard = np.minimum(rock(x, t), old)
     store = away(x, t, STORAGE) <= ROOM_STORE + 0.4
+    place = (np.minimum.reduce([away(x, t, PLACE_BOX), beside(x, t, PLACE_DECK), away(x, t, CLIMB_BOX)]) <= ROOM_PLACE + 0.3) & (x < CLIMB_BOX[2])
     out = {}
-    for name, where in (("storage", store), ("cabin", (away(x, t, CABIN) <= ROOM_CABIN + 0.45) & ~store)):
+    for name, where in (("storage", store), ("cabin", (away(x, t, CABIN) <= ROOM_CABIN + 0.45) & ~store), ("place", place & ~store)):
         whole = lambda a: float(np.sum(np.maximum(a, 0)[where]) * step * step)
         out[name] = {"rock": whole(hard - low), "soil": whole(old - np.maximum(low, hard)), "fill": whole(new - low), "deepest": float(np.max((old - low)[where]))}
     return out
@@ -126,7 +129,7 @@ def cut_out(keep, values):
 
 def blocks(step=0.2):
     """What goes out and what comes in, as closed bodies for the page: (points in metres east, north and above the sea with how thick it is there, triangles)."""
-    x, t = np.meshgrid(np.arange(-10, 10 + step / 2, step), np.arange(-11, nc.LONG + 6, step))
+    x, t = np.meshgrid(np.arange(-12.6, 10 + step / 2, step), np.arange(-11, nc.LONG + 6, step))
     old, low, new = today(x, t), pit(x, t, trenches=False), filled(x, t)
     hard = np.minimum(rock(x, t), old)
     out = {}

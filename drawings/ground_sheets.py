@@ -160,9 +160,11 @@ def situation(book):
         v.shape(part.exterior.coords[:-1], "gone", None)
     v.shape(boat.exterior.coords[:-1], "edge", "#e7c9c9")
     v.shape(annex.exterior.coords[:-1], "edge", "roof")
-    for q in ("upper_deck", "lower_deck"):
-        v.shape(d.site[q], "thin", "deck")
-    v.shape(d.site["hot_tub"], "thin", "white")
+    x0, t0, x1, t1 = d.PLACE_BOX
+    v.shape(W(d.PLACE_DECK), "thin", "deck")
+    a, b, c, e = d.CLIMB_BOX
+    v.shape(W([(a, b), (c, b), (c, e), (a, e)]), "thin", "white")
+    v.shape(W([(x0, t0), (x1, t0), (x1, t1), (x0, t1)]), "edge", "#c9d3dc")
     for ring in PAVED:
         v.shape(W(ring), "thin", "tile")
     v.shape(W(d.DECK_RING), "edge", "deck")
@@ -180,12 +182,11 @@ def situation(book):
     v.text((c.x, c.y), "Naust\nbeholdes", 1.7, back=False)
     c = annex.centroid
     v.text((c.x - 0.3, c.y), "Anneks\nbeholdes", 1.7)
-    v.text((-13.2, 4.0), "badestamp", 1.5)
+    v.text(W([((x0 + x1) / 2, (t0 + t1) / 2)])[0], f"uteplass med tak\n{num((x1 - x0) * (t1 - t0), 1)} m²", 1.5)
     v.text((-20.5, 29.5), "SJØ", 3.0, color=BLUE, face="B")
     v.text((-16.5, -9.6), "Privat vei", 2.0, angle=-28, color=GREY)
     v.text((14.6, 2.0), "Nabo", 2.2, color=GREY, back=True)
     v.text((-22.0, 1.4), "Byggegrense i plan 201108", 1.7, color="#c2157a", angle=61, back=True)
-    q = d.world(-d.OUT, d.LONG + d.WALL)
     parcel = Polygon(d.PARCEL).exterior
     for corner in ((-d.OUT, d.LONG + d.WALL), (d.OUT, d.LONG + d.WALL), (d.OUT, -d.WALL)):
         a = Point(*d.world(*corner))
@@ -237,8 +238,7 @@ def digging(book):
     slope_marks(v)
     v.shape(BOAT.exterior.coords[:-1], "edge", "#e7c9c9")
     v.shape(ANNEX.exterior.coords[:-1], "edge", "roof")
-    v.shape(d.site["lower_deck"], "faint", "deck")
-    v.shape(d.site["upper_deck"], "faint", "deck")
+    v.shape(W(d.PLACE_DECK), "faint", "deck")
     v.shape(d.PARCEL, "limit", None)
     v.line(d.LINE, "line")
     v.open("thin")

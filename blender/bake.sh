@@ -9,7 +9,7 @@
 cd "$(dirname "$0")/.." || exit 1
 D=$(realpath -m "$1"); shift; mkdir -p "$D/raw"
 exec 9> "$D/busy"; flock -n 9 || { echo "another bake is working in $D"; exit 1; } # two at once would write to the same files
-OUTDOORS="scenes lists new:ground today:ground dig:ground new:cover today:cover dig:cover new:stand today:stand dig:stand dig:pit today:house new:tub new:site new:yard today:above-near dig:above-near new:above-near new:above-wide"
+OUTDOORS="scenes lists new:ground today:ground dig:ground new:cover today:cover dig:cover new:stand today:stand dig:stand dig:pit today:house new:place new:site new:yard today:above-near dig:above-near new:above-near new:above-wide"
 [ $# = 0 ] && set -- $OUTDOORS new:cabin new:rooms new:hems new:neighbour new:horizon new:trees new:plants
 failed=0
 run() { # NAME LOG COMMAND...

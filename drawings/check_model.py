@@ -62,8 +62,18 @@ ground = solid(lambda name, parts: name in ("near ground", "walk bed"))
 
 for x in (-2.5, -0.5, 0.5, 2.5):
     for t in (1.0, LONG - 1.0):
-        compare(f"roof at {x}, {t:.1f}", height(x, t, 9.0, house), nc.RIDGE - abs(x) * nc.SLOPE)
+        # the steel pans have waves and rows, and the plan gives the top of them: the highest place within one wave and one row
+        top = max(height(x + a, t + b, 9.0, house) + abs(x + a) * nc.SLOPE for a in np.arange(0, 0.34, 0.04) for b in np.arange(0, 0.19, 0.02))
+        compare(f"roof at {x}, {t:.1f}", top - abs(x) * nc.SLOPE, nc.RIDGE - abs(x) * nc.SLOPE)
 compare("deck", height(0.0, -1.5, 0.5, deck), ns.DECK)
+place = solid(lambda name, parts: "place" in parts)
+compare("floor of the roofed place", height(-8.45, -2.1, ns.UP + 1, place), ns.UP)
+compare("deck by the roofed place", height(-7.3, -6.0, ns.UP + 1, place), ns.UP)
+compare("first step up to it", height(ns.CLIMB["foot"] - 0.15, -4.0, ns.DECK + 1, place), ns.DECK + ns.CLIMB_STEP)
+middle, fall = (ns.PLACE_BOX[0] + ns.PLACE_BOX[2]) / 2, np.tan(np.radians(ns.PLACE["pitch"]))
+for x in (-1.0, 1.0):
+    top = max(height(middle + x + a, -2.0 + b, ns.UP + 9, place) + abs(x + a) * fall for a in np.arange(0, 0.34, 0.04) for b in np.arange(0, 0.19, 0.02))
+    compare(f"roof of the roofed place at {x}", top - abs(x) * fall, ns.UP + ns.PLACE_RIDGE - abs(x) * fall)
 compare("floor", min(height(x, t, 0.3, house) for x in np.arange(-HALF + 0.2, HALF, 0.3) for t in np.arange(0.2, LONG, 0.3)), 0.0)
 x0, t0, x1, t1 = ns.STORAGE
 compare("west side of the storage", reach(x0 - 0.05, t0 + 0.1, ns.STORE + 1.0, (1, 0, 0), store), 0.05)

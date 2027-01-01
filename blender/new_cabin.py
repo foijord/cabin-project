@@ -17,6 +17,7 @@ PLANS = {"plan": (-7.4, -15.6, 6.2, 5.6), "plan-hems": (-4.4, -14.6, 4.4, -2.4),
 SECTION = (-0.201, -17.6, 0.3, 9.6, 9.0)  # the slice: x of the plane, then y0, z0, y1, z1 of the picture, z above the sea
 GLASS, DOORS, BAND, POSTS = (PLAN["front"][k] for k in ("half", "doors", "band", "posts"))  # half the width of the glass front, the top of its doors, the foot of the gable glass, its posts
 ROOF, OVER, RAIL = PLAN["roof"], PLAN["overhang"], PLAN["rail"]
+PANS = 0.054  # how thick the steel pans on the roof are, with the lip of every row
 HEAD = 1.80  # the top of the doors in the storage, and the underside of its roof there
 
 
@@ -54,10 +55,14 @@ def materials(Mat, boards, rail_glass, srgb):
     lamp.bsdf.inputs["Emission Color"].default_value, lamp.bsdf.inputs["Emission Strength"].default_value = (1.0, 0.86, 0.68, 1), 6.0
     shade = Mat("lit shade", "#efe2c8", 0.9)
     shade.bsdf.inputs["Emission Color"].default_value, shade.bsdf.inputs["Emission Strength"].default_value = (1.0, 0.78, 0.52, 1), 2.2
+    glow = {}
+    for name, color, strength in (("embers", (1.0, 0.16, 0.02, 1), 2.6), ("flame", (1.0, 0.36, 0.06, 1), 3.2)):
+        glow[name] = Mat(name, "#200a04", 0.9)
+        glow[name].bsdf.inputs["Emission Color"].default_value, glow[name].bsdf.inputs["Emission Strength"].default_value = color, strength
     soil = Mat("earth", "#000000", 1.0)  # lit from within, since the ground in front of a slice keeps the daylight away
     soil.bsdf.inputs["Emission Color"].default_value, soil.bsdf.inputs["Emission Strength"].default_value = (*srgb("#7b6a55"), 1), 1.0
     return {
-        "lamp": lamp.mat, "lit shade": shade.mat,
+        "lamp": lamp.mat, "lit shade": shade.mat, **{name: m.mat for name, m in glow.items()}, "firebrick": flat("firebrick", "#39312b", 0.9), "mortar": flat("mortar", "#55524c", 0.95),
         "oak": boards("oak", "#b3956d", "#cdb38c", 0.18, "X", 0.0015, 0.45),
         "panel": boards("panel", "#e4e0d6", "#efece4", 0.14, "X", 0.0018, 0.6),
         "pine": boards("pine", "#dccaa9", "#e9dbc0", 0.12, "X", 0.002, 0.55),
@@ -313,10 +318,11 @@ class Cabin(Builder):
                 self.f.beam("gable frame", self.at(a - 0.05, t - 0.05, crown(a - 0.05) - 0.03), self.at(b + 0.05, t - 0.05, crown(b + 0.05) - 0.03), 0.16, 0.07, "black")
         if whole:
             over = OUT + OVER["side"]
-            top = self.floor + RIDGE - 0.05 / math.cos(math.radians(PLAN["pitch"]))  # the middle of the 10 cm roof shell, so the surface is at RIDGE
+            top = self.floor + RIDGE - (PANS + 0.025) / math.cos(math.radians(PLAN["pitch"]))  # the middle of the 5 cm roof shell, so that the steel pans on it reach up to RIDGE
             low = top - over * SLOPE
-            self.gable(self.f, "new cabin", top, (self.sea - LONG - WALL - OVER["back"], self.sea + WALL + OVER["front"]), (-over, low), (over, low), "felt", "black", board=0.26, under="weathered",
-                       walls=(OUT - 0.10, self.sea - LONG - WALL + 0.10, self.sea + WALL - 0.10))
+            self.gable(self.f, "new cabin", top, (self.sea - LONG - WALL - OVER["back"], self.sea + WALL + OVER["front"]), (-over, low), (over, low), "black", "black", thick=0.05, board=0.26, under="weathered",
+                       walls=(OUT - 0.10, self.sea - LONG - WALL + 0.10, self.sea + WALL - 0.10),
+                       steel=[(way, self.sea - t, way * (OUT + 0.045), self.floor + foot) for way, t, foot in ((1, LONG + 0.1, -0.30), (-1, LONG + 0.1, -0.30), (1, 0.05, -0.55))])
             for s in (-1, 1):
                 corners = (0, 0), (s * (HALF + 0.05), 0), (s * (HALF + 0.05), LONG), (0, LONG)
                 self.f.panel("ceiling", [self.at(x, t, lining(x)) for x, t in corners], "pine")
@@ -397,7 +403,12 @@ class Cabin(Builder):
         self.tube("stove grip", [(x1 - 0.055, t0 - 0.012, 0.62), (x1 - 0.055, t0 - 0.05, 0.62), (x1 - 0.055, t0 - 0.05, 0.76), (x1 - 0.055, t0 - 0.012, 0.76)], 0.006, "steel")
         self.pipe("flue", x, t, 1.0, roof(x) + 0.05, 0.075, "black")
         if self.cut is None:
-            self.pipe("chimney", x, t, roof(x) - 0.05, RIDGE + PLAN["chimney"], 0.14, "black")
+            high = RIDGE + PLAN["chimney"]
+            self.pipe("chimney", x, t, roof(x) - 0.05, high, 0.14, "steel trim")
+            self.pipe("chimney collar", x, t, roof(x) + 0.02, RIDGE - SLOPE * (abs(x) - 0.18) + 0.06, 0.175, "steel trim")
+            self.pipe("chimney hat", x, t, high + 0.09, high + 0.105, 0.20, "steel trim")
+            for k in range(3):
+                self.pipe("chimney hat", x + 0.13 * math.cos(k * math.tau / 3), t + 0.13 * math.sin(k * math.tau / 3), high - 0.03, high + 0.09, 0.008, "steel trim", 6)
 
     def furnish(self, item):
         kind, box = item["kind"], item["box"]

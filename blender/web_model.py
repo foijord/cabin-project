@@ -85,20 +85,20 @@ always, only_here = in_all([o for o in others if o not in NEXT_DOOR + WALK])
 if NEW:
     GROUPS = {
         "cabin": (parts["whole"], "whole"), "yard": (parts["open"] + parts["decks"] + WALK + only_here, "whole"), "site": (always, "whole"), "neighbour": (NEXT_DOOR, "whole"),
-        "hems": (parts["hems"], "hems"), "rooms": (parts["rooms"], "rooms"), "tub": (parts["tub"], "whole"),
+        "hems": (parts["hems"], "hems"), "rooms": (parts["rooms"], "rooms"), "place": (parts["place"], "whole"),
     }
 else:
     GROUPS = {"house": (parts["old"] + only_here, "old")} if args.stage == "today" else {"pit": (parts["pit"] + only_here, "pit")}
     GROUPS = {MARK + name: group for name, group in GROUPS.items()}
 SEE_THROUGH, DARK_GLASS = ("clear glass", "rail glass"), ("glass",)
-WEIGHT = {"felt": 0.45, "concrete": 0.5, "shingle": 0.6, "tiles": 0.6, "cut": 0.4}  # how finely some surfaces are painted, next to 1 for the rest
+WEIGHT = {"felt": 0.45, "steel pans": 0.45, "steel trim": 0.6, "concrete": 0.5, "shingle": 0.6, "tiles": 0.6, "cut": 0.4}  # how finely some surfaces are painted, next to 1 for the rest
 
 
 def stage(version):
     """Show one version of the new cabin, with the storage open and the decks in place; or today's cabin, or the pit."""
     for obj in scene.objects:
         if "parts" in obj:
-            obj.hide_render = not {version, "open", "decks", "tub"} & set(obj["parts"].split())
+            obj.hide_render = not {version, "open", "decks", "place"} & set(obj["parts"].split())
     scene.objects["sun"].data.angle = math.radians(7 if version in ("hems", "rooms") else 0.53)
 
 
@@ -468,10 +468,10 @@ def halved(a):
 
 
 # what the page shows from close by, when the picture gets coarse: see grain.py. The number is kept with every corner.
-GRAIN = {"wood": 1, "painted": 2, "rock": 3, "gravel": 4, "cloth": 5, "felt": 6, "cast": 7}
+GRAIN = {"wood": 1, "painted": 2, "rock": 3, "gravel": 4, "cloth": 5, "felt": 6, "cast": 7, "steel": 8}  # steel pans have no grain, but the page has to know which way up they lie
 MADE_OF = {**dict.fromkeys(("old planks", "grey boards", "weathered", "deck", "terrace", "slats", "oak", "pine", "wood", "plank", "tub"), "wood"),
            **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate"), "painted"),
-           **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock"), "rock"), "gravel": "gravel", "concrete": "cast", "fibre cement": "cast",
+           **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock"), "rock"), "gravel": "gravel", "steel pans": "steel", "mortar": "cast", "concrete": "cast", "fibre cement": "cast",
            **dict.fromkeys(("sofa", "linen", "duvet", "rug", "curtain", "old curtain", "cushion"), "cloth"), **dict.fromkeys(("felt", "old felt", "shingle", "tiles"), "felt")}
 LEVEL_BOARDS = ("white boards", "slats", "white wall")  # their joints run along the first side of a surface, not up from it
 
@@ -539,7 +539,7 @@ def bake_group(name):
     WATER.hide_render = True  # it takes long and changes little
     for modifier in list(GROUND[0].modifiers):  # the grass
         GROUND[0].modifiers.remove(modifier)
-    size = args.size // {"neighbour": 4, "tub": 2}.get(name, 1)
+    size = args.size // {"neighbour": 4}.get(name, 1)
     one = join(name, objects)
     for kind, materials in (("clear", SEE_THROUGH), ("dark", DARK_GLASS if version in ("whole", "old") and name != "cabin" else ()), ("mirror", ("mirror",) if name == "cabin" else ())):
         slots = np.empty(len(one.data.polygons), "i4")

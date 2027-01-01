@@ -24,7 +24,7 @@ import new_site
 
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
-GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0, "horizon": 5.0, "cabin-out": 6.0, "today-house": 6.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
+GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0, "horizon": 5.0, "cabin-out": 6.0, "today-house": 6.0, "place": 6.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
 Image.MAX_IMAGE_PIXELS = None
 site = json.loads((Path(__file__).resolve().parent / "site.json").read_text())
 
@@ -55,7 +55,10 @@ def double(a):
 def painted(name):
     raw = np.load(RAW / f"{name}.npz")
     light = raw["light"].astype("f4")
-    light = raw["colour"].astype("f4") * (light if light.shape == raw["colour"].shape else double(light)) + double(raw["glow"])
+    glow = double(raw["glow"])
+    if name == "place":  # the fire lights the stones round it, but seen at its full strength it is only white
+        glow = glow * np.float32((1, 1.35, 1.1)) * (0.62 / np.maximum(glow.max(-1, keepdims=True), 0.62))
+    light = raw["colour"].astype("f4") * (light if light.shape == raw["colour"].shape else double(light)) + glow
     return save(name, squeeze(name, light), 96 if name == "cabin-in" else 94)
 
 
@@ -162,11 +165,11 @@ def cover(name):
 
 
 def grain_code(rows):
-    """What kind of surface a corner belongs to and which way its grain runs, in 16 bits: 3 for the kind, and the direction folded flat onto a square of 63 by 127 fields. model.ts unfolds it."""
+    """What kind of surface a corner belongs to and which way its grain runs, in 16 bits: 3 for the kind, and the direction folded flat onto a square of 63 by 127 fields. Kind 8 is written as 0, but it has a direction and what is of no kind has none. model.ts unfolds it."""
     way, kind = rows[:, :3] * np.where(rows[:, 2:3] < 0, -1, 1), rows[:, 3].astype(int)
     flat = way[:, :2] / np.maximum(np.abs(way).sum(1, keepdims=True), 1e-6)
     u, v = np.round((flat[:, 0] + flat[:, 1]) * 31).astype(int), np.round((flat[:, 0] - flat[:, 1]) * 63).astype(int)
-    return np.where(kind > 0, kind << 13 | (u + 31) * 127 + v + 63, 0)
+    return np.where(kind > 0, kind % 8 << 13 | (u + 31) * 127 + v + 63, 0)
 
 
 def folded(a):
@@ -304,6 +307,9 @@ model = {
     # the pipes and the tank, which the page can show through the ground
     "pipes": [{"kind": kind.split()[0], "thick": thick, "run": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for x, t, z in run]} for kind, thick, run in new_site.pipe_lines()],
     "tank": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for z in (new_site.STORE + 0.02, new_site.STORE + nc.STORAGE["room"]["high"]) for x, t in ((new_site.TANK[0], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[3]), (new_site.TANK[0], new_site.TANK[3]))],
+    # the roofed place outdoors, in the cabin's axes: how far its roof reaches, its floor above the sea, and its size out to the posts
+    "place": {"roof": [round(float(v), 3) for v in np.array(new_site.PLACE_BOX) + np.array([-1, -1, 1, 1]) * [new_site.PLACE["over"][k] for k in ("west", "sea", "east", "hill")]], "walls": list(new_site.PLACE_BOX), "floor": round(new_site.FLOOR + new_site.UP, 3),
+              "high": round(new_site.PLACE_EAVE - 0.3, 2), "area": round((new_site.PLACE_BOX[2] - new_site.PLACE_BOX[0]) * (new_site.PLACE_BOX[3] - new_site.PLACE_BOX[1]), 1)},
     # where people stand today, above the sea
     "today": {"floor": site["floor"], "boards": site["boards"]},
     # the outline of the deck, as in build_scene.py
@@ -312,14 +318,20 @@ model = {
 if "dig" in STAGES:
     # how much there is to dig, and the new cabin as a few lines in the air above the pit
     model["dig"] = {k: round(v, 1) for k, v in digging.amounts(trenches=False).items()} | {"soilDepth": digging.SOIL, "thickest": digging.THICKEST}
-    spots = {"storage": ("Storage and tank room", sum(new_site.STORAGE[::2]) / 2, sum(new_site.STORAGE[1::2]) / 2), "cabin": ("Cabin", 0, nc.LONG / 2 + 0.6)}
-    model["dig"]["parts"] = [{"name": spots[k][0], **{name: round(v, 1) for name, v in part.items()}, "at": [round(float(v), 2) for v in (*new_site.world(*spots[k][1:]), new_site.FLOOR + 1.1)]} for k, part in digging.shares().items()]
+    spots = {"storage": ("Storage and tank room", sum(new_site.STORAGE[::2]) / 2, sum(new_site.STORAGE[1::2]) / 2), "cabin": ("Cabin", 0, nc.LONG / 2 + 0.6), "place": ("Outdoor place", sum(new_site.PLACE_BOX[::2]) / 2, sum(new_site.PLACE_BOX[1::2]) / 2)}
+    model["dig"]["parts"] = [{"name": spots[k][0], **{name: round(v, 1) for name, v in part.items()}, "at": [round(float(v), 2) for v in (*new_site.world(*spots[k][1:]), new_site.FLOOR + (new_site.UP if k == "place" else 0) + 1.1)]} for k, part in digging.shares().items()]
     at = lambda x, t, h: [round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + h)]
     (x0, t0, x1, t1), eave, (a, b, c, d) = new_site.CABIN, nc.RIDGE - nc.SLOPE * nc.OUT, new_site.STORAGE
     model["outline"] = [
         *[[at(x0, t0, h), at(x1, t0, h), at(x1, t1, h), at(x0, t1, h), at(x0, t0, h)] for h in (0, eave)],
         *[[at(x, t, 0), at(x, t, eave)] for x in (x0, x1) for t in (t0, t1)], *[[at(x0, t, eave), at(0, t, nc.RIDGE), at(x1, t, eave)] for t in (t0, t1)], [at(0, t0, nc.RIDGE), at(0, t1, nc.RIDGE)],
         *[[at(a, b, h), at(c, b, h), at(c, d, h), at(a, d, h), at(a, b, h)] for h in (new_site.STORE, new_site.DECK)], *[[at(x, t, new_site.STORE), at(x, t, new_site.DECK)] for x in (a, c) for t in (b, d)],
+    ]
+    (x0, t0, x1, t1), up, mid = new_site.PLACE_BOX, new_site.UP, sum(new_site.PLACE_BOX[::2]) / 2
+    eave, top = up + new_site.PLACE_EAVE, up + new_site.PLACE_RIDGE
+    model["outline"] += [
+        *[[at(x0, t0, h), at(x1, t0, h), at(x1, t1, h), at(x0, t1, h), at(x0, t0, h)] for h in (up, eave)], *[[at(x, t, up), at(x, t, eave)] for x in (x0, x1) for t in (t0, t1)],
+        *[[at(x0, t, eave), at(mid, t, top), at(x1, t, eave)] for t in (t0, t1)], [at(mid, t0, top), at(mid, t1, top)],
     ]
 if (RAW / "cabin-in.npz").exists():
     model["cabin"]["light"] = light_in_rooms(np.array(own(0, sea)), across, -to_sea, floor)

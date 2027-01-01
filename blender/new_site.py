@@ -50,6 +50,14 @@ if _room:
     ROOM_DOOR = tuple(round(v + CORNER[1], 3) for v in _room["door"])  # along t, in the east wall
     TANK = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(_room["tank"]))
     YARD = STORAGE[2] + _room["yard"], STEPS[-1][0]  # the level ground outside its door goes so far east, and inland to the foot of the steps
+PLACE = nc.PLAN["place"]  # the roofed place outdoors, its deck, and the stairs up to it
+PLACE_BOX, PLACE_DECK = tuple(PLACE["walls"]), [tuple(p) for p in PLACE["deck"]]
+UP = round(float(P["DE"][2]) - FLOOR, 3)  # they are level with today's deck by the annex, so nobody has to take a step between the two
+PLACE_EAVE = PLACE["clear"] + PLACE["beam"] + PLACE["roof"]  # the top of its roof over the walls, and at the ridge, both over its floor
+PLACE_RIDGE = PLACE_EAVE + (PLACE_BOX[2] - PLACE_BOX[0]) / 2 * math.tan(math.radians(PLACE["pitch"]))
+CLIMB = PLACE["stairs"]
+CLIMB_STEP, CLIMB_TREAD = (UP - DECK) / CLIMB["risers"], (CLIMB["foot"] - CLIMB["top"]) / (CLIMB["risers"] - 1)
+CLIMB_BOX = CLIMB["top"], CLIMB["from"], CLIMB["foot"], CLIMB["to"]
 BANK = nc.PLAN["bank"]
 PARCEL = [(a - scene["property"]["x"], b - scene["property"]["z"]) for a, b in scene["teig"]["polygons"][0]["exterior"][:-1]]  # the plot; in the file its last corner is the first one again
 
@@ -126,22 +134,28 @@ def _sheet(spots):
 
 # where the ground lies lower today than in 2013. The gravelled yard behind the cabin is read off an air photo from 2026, and its height is judged from the sill of the back door.
 # Under the deck the scan shows the garden terrace that was there before the deck; now the ground slopes up from the front edge to the cabin. Both are good to 0.2 or 0.3 m.
-LOWERED = [(part["ring"], part["side"], *_sheet(part["heights"])) for part in (site["back_yard"], site["under_deck"])]
+# The lawn between the deck and the boathouse runs right up to the rock, as the photos show it: with its 0.5 m grid the scan has a slope there.
+LOWERED = [(part["ring"], part["side"], *_sheet(part["heights"])) for part in (site["back_yard"], site["under_deck"], site["boathouse_lawn"])]
+# Under the decks by the annex it has to lie at least as low as their joists.
+LOWERED += [(site[name], 4.0, np.zeros((0, 2)), np.array([P[corner][2] - 0.20, 0, 0])) for name, corner in (("lower_deck", "DE"), ("upper_deck", "DU"))]
+# The rock beside today's porch rises almost straight up, which the scan rounds off: it lies up to 0.9 m higher than that. Measured in three of the photos, good to about 0.1 m.
+RAISED = [(site["porch_rock"]["ring"], site["porch_rock"]["steep"], *_sheet(site["porch_rock"]["heights"]))]
 
 
-def taken(px, py):
-    """How much lower the ground lies today than in the data from 2013. 0 where it is measured since."""
+def corrected(px, py):
+    """How much the ground lies above the data from 2013 today, less than 0 where it lies lower: what a survey has found, or else what the photos show."""
     px, py = np.broadcast_arrays(np.asarray(px, float), np.asarray(py, float))
     out = np.zeros(px.shape)
-    for ring, side, spots, weights in LOWERED:
+    for ring, side, spots, weights, up in [(*part, False) for part in LOWERED] + [(*part, True) for part in RAISED]:
         (x0, y0), (x1, y1) = np.min(ring, 0) - 3, np.max(ring, 0) + 3
         near = (px > x0) & (px < x1) & (py > y0) & (py < y1)
         if not near.any():
             continue
         x, y = px[near], py[near]
-        level = weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots))
-        out[near] = np.maximum(out[near], national(x, y) - level - side * beside(x, y, ring))
-    return out * (surveyed(px, py) == 0)
+        level = weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots)) - national(x, y)
+        out[near] = out[near] + np.clip(level - out[near], 0, side * deep_in(x, y, ring)) if up else np.minimum(out[near], level + side * beside(x, y, ring))
+    found = surveyed(px, py)
+    return np.where(found == 0, out, found)
 
 
 def shore(px, py):
@@ -158,7 +172,7 @@ def within_shore(px, py):
 def today(x, t):
     """Height of today's ground."""
     p = world(x, t)
-    return national(*p) + surveyed(*p) - taken(*p) + SEA_LEVEL
+    return national(*p) + corrected(*p) + SEA_LEVEL
 
 
 def away(x, t, box):
@@ -265,6 +279,17 @@ def _along_walk(x, t, old, new):
     return np.select([x > x1, x < x0], [right, left], line - np.where(t < first, STEP + 0.05, 0.10))
 
 
+def _by_the_place(x, t, new):
+    """Room for the roofed place, its deck and the stairs up to it. Behind its back wall is a narrow ditch in the rock; the stone wall stands right against it."""
+    x0, t0, x1, t1 = PLACE_BOX
+    new = np.minimum(new, UP - 0.20 + 9.0 * np.maximum(away(x, t, PLACE_BOX) - 0.05, 0))
+    ditch = away(x, t, (x0 - 0.45, t0, x0, t1))
+    new = np.where(x < x0, np.minimum(new, UP + 0.25 + 9.0 * ditch), new)
+    new = np.where(t > PLACE["as_today"], np.minimum(new, UP - 0.22 + 9.0 * np.maximum(beside(x, t, PLACE_DECK) - 0.05, 0)), new)
+    line = DECK + CLIMB_STEP * (1 + (CLIMB["foot"] - x) / CLIMB_TREAD)  # the front edges of the steps
+    return np.minimum(new, np.minimum(line - CLIMB_STEP - 0.22, UP - 0.22) + 4 * np.maximum(away(x, t, CLIMB_BOX) - 0.05, 0))
+
+
 def surface(x, t):
     """What you stand on: the path and the steps on the east side, and the ground everywhere else."""
     level = np.interp(t, (WALK["landing"][0], WALK["start"]), (WALK["level"], PAVING))
@@ -283,12 +308,12 @@ def grade(x, t):
     down = np.minimum(old, np.maximum(down, _between(FROM_BOUNDARY, -12, -4, 0.1, x, t)))
     new = np.where(old > near, down, np.where(t > -0.3, np.maximum(old, near - 0.5 * np.maximum(off - 1.0, 0)), old))
     for part in nc.PLAN["paving"]:
-        new = np.minimum(new, PAVING - 0.07 + np.where(x < -nc.OUT, 4, 1) * away(x, t, part))  # the west side is rock, which can stand steep
+        new = np.minimum(new, PAVING - 0.07 + np.where(x < -nc.OUT, 9, 1) * away(x, t, part))  # the west side is rock, which can stand steep
     x0, t0, x1, t1 = STORAGE
     side = np.maximum(x0 - x, x - x1)  # filled up beside the storage to just under the beams of the deck
     fill = DECK - 0.53 - 0.02 * side - 0.5 * np.maximum(side - 1.2, 0) - 0.7 * np.maximum(t0 + 1.05 - t, 0)
     new = np.where((side > 0) & (t < CABIN[1]) & (t > t0) & (x < WALK["x"][0]), np.maximum(new, fill), new)
-    new = np.minimum(new, DECK - 0.50 + 4 * np.maximum(beside(x, t, DECK_RING) - 0.15, 0))  # room for the beams of the deck
+    new = np.minimum(new, DECK - 0.50 + np.where(x < STORAGE[0], 9, 4) * np.maximum(beside(x, t, DECK_RING) - 0.05, 0))  # room for the beams of the deck
     front, east = t0 - t, YARD[0] if _room else x1 + 0.10
     edge = np.interp(t, (t0 - 0.8, t0), (0.6, 2.2)) * np.maximum(x - east, 0)  # stones along the yard, grass further out
     lawn = LAWN - 0.02 * np.clip(front, 0, 2.2) + 0.35 * np.maximum(front - 2.2, 0) + 2.0 * np.maximum(front - 4.5, 0) + 3.0 * np.maximum(x0 - 0.10 - x, 0) + edge
@@ -296,6 +321,7 @@ def grade(x, t):
     if _room:  # by the door of the tank room, with a stone slope of 1:1 up to the lawn behind it
         new = np.where((x > x1 - 0.1) & (front <= -0.05), np.minimum(new, LAWN + np.hypot(edge, np.maximum(t - YARD[1], 0))), new)
     new = np.where((x > np.where(t > CABIN[1], CABIN[2], x1)) & (t > WALK_BOX[1]) & (t < _AT_THE_DOOR), _along_walk(x, t, old, new), new)
+    new = np.where(x < CLIMB["foot"] + 1, _by_the_place(x, t, new), new)
     from_path, path = _arrival(x, t)
     beyond = np.maximum(from_path - ARRIVAL["wide"] / 2, 0)  # beside the path the ground goes up or down 1:1 to what is there
     free = (off > BANK["strip"]) & (np.minimum.reduce([away(x, t, part) for part in nc.PLAN["paving"]]) > 0) & (beyond < 3)

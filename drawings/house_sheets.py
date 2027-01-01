@@ -228,8 +228,7 @@ def store(book):
     w.text((-2.4, -2.0), f"Terrasse {num(d.AREA['deck'], 1)} m²\n{height(d.DECK)} ({above(d.DECK)})\nvannrett", 2.2, face="B", back=True)
     foot = STAIR + STAIR_OUT * 0.8
     w.leader((foot[1], foot[0]), (foot[1] + 0.9, foot[0] + 0.35), f"trapp til terreng,\n{STEPS} opptrinn à {mm(STEP)} mm", 1.7)
-    tub = [d.own(*q[:2]) for q in d.site["tub_stairs"]["foot"]]
-    w.leader((sum(float(q[1]) for q in tub) / 2, sum(float(q[0]) for q in tub) / 2), (front + 0.35, -5.95), "åpning ved trappa til badestampen", 1.7, "l")
+    w.leader(((d.CLIMB_BOX[1] + d.CLIMB_BOX[3]) / 2, d.CLIMB_BOX[2]), (front + 0.35, -5.95), "åpning ved trappa til uteplassen", 1.7, "l")
     corners = [(q[1], q[0]) for q in d.DECK_RING]
     own = [k for k, q in enumerate(d.DECK_RING) if abs(q[0]) > OUT + 0.01 or q[1] < -WALL - 0.01 or k == 0]  # the others are at the wall of the cabin
     middle = np.mean([corners[k] for k in own], axis=0)

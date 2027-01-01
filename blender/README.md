@@ -53,18 +53,19 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 
 ## The new cabin
 
-`--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. It is a sketch to discuss, not an approved design. Everything lies as low as it can: the deck is level with the boards of today's terrace and the cabin floor 3 cm over it, and the storage floor is still above the highest storm surge in 200 years as the sea stands now.
+`--variant new` replaces the main cabin with a first proposal for a new one: 12.7 × 6.8 m, 75 m² inside, three bedrooms, a low loft above them, and storage under the deck. A roofed place outdoors, 15 m² with a fireplace, takes over from the porch of today's cabin. It is a sketch to discuss, not an approved design. Everything lies as low as it can: the deck is level with the boards of today's terrace and the cabin floor 3 cm over it, and the storage floor is still above the highest storm surge in 200 years as the sea stands now.
 
-| From the lawn | The living room |
-| --- | --- |
-| ![The new cabin from the lawn](renders/lawn-new.jpg) | ![The living room of the new cabin](renders/living-new.jpg) |
+| From the lawn | The living room | The roofed place outdoors |
+| --- | --- | --- |
+| ![The new cabin from the lawn](renders/lawn-new.jpg) | ![The living room of the new cabin](renders/living-new.jpg) | ![The roofed place outdoors, with its fireplace](renders/place-new.jpg) |
 
 - `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
 - `new_cabin.py` builds the cabin from that file. What is listed under `decor` there, such as lamps, coats and firewood, is only in the 3D model: it makes the rooms look lived in and their size easy to judge. The garden table and the grill are the ones on today's terrace, and the table stands where it stands now.
-- `new_site.py` places the cabin on the plot, and works out the ground, the deck and the pipes round it.
+- `outdoor.py` builds the roofed place outdoors by the annex, with its fireplace, from `place` in the same file. It stands where the hot tub is today, level with the deck by the annex.
+- `new_site.py` places the cabin on the plot, and works out the ground, the decks and the pipes round it.
 - `digging.py` works out what has to be dug and blasted for it: see [The groundwork](#the-groundwork).
 - `ground.py` puts a survey of the plot in place of the national ground data. See [Better ground](../drawings/README.md#better-ground).
-- Views for the new cabin: `arrival` from the parking, `east-side` down the path to the steps by the tank room, `living` inside, `storage` and `storage-inside` for the room under the deck, `tank-room` and `tank-inside` for the room with the sewage tank, `pipes` for the pipes in the ground, `rooms` and `rooms-east` from above with the roof off, `section` for a slice through the middle, and `plan`, `plan-hems` and `plan-storage` straight down.
+- Views for the new cabin: `sea` and `air` show all of it from further away, `place`, `place-inside` and `place-fire` the roofed place outdoors, `arrival` is from the parking, `east-side` down the path to the steps by the tank room, `living` inside, `storage` and `storage-inside` for the room under the deck, `tank-room` and `tank-inside` for the room with the sewage tank, `pipes` for the pipes in the ground, `rooms` and `rooms-east` from above with the roof off, `section` for a slice through the middle, and `plan`, `plan-hems` and `plan-storage` straight down.
 
 `label_plan.py` puts names and sizes on the three floor plans, on the slice, and on the pipes:
 

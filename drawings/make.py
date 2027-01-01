@@ -37,11 +37,13 @@ NAMES = {"length outside": ("Utvendig lengde", "m", 2), "width outside": ("Utven
          "storage floor above sea": ("Bodgulv c+", "m", 2), "ridge above sea": ("Møne c+", "m", 2), "eaves above sea": ("Gesims c+", "m", 2), "roof pitch": ("Takvinkel", "°", 1), "cabin to boundary": ("Hytte til eiendomsgrense", "m", 2),
          "bank to boundary": ("Skråningen til eiendomsgrense", "m", 2), "bank height behind": ("Høyden på skråningen mot veien", "m", 1), "cabin to building line": ("Hytte til byggegrense", "m", 2), "storage to building line": ("Bod til byggegrense", "m", 2), "dug m3": ("Graving", "m³", 0)}
 # parts of the plan where a change shows no number above
-PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører er flyttet eller endret", "furniture": "Møbleringen er endret", "deck": "Terrassen er endret", "bank": "Skråningen bak hytta er endret", "storage": "Boden er endret",
+PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører er flyttet eller endret", "furniture": "Møbleringen er endret", "deck": "Terrassen er endret", "place": "Uteplassen med tak er ny", "bank": "Skråningen bak hytta er endret", "storage": "Boden er endret",
          "ladder": "Stigen er flyttet", "stove": "Ovnen er flyttet", "paving": "Hellene er endret", "walk": "Stien og trappa på østsida er endret", "front": "Glassfronten er endret", "overhang": "Takutstikkene er endret", "chimney": "Pipa er endret", "pipes": "Avløpsplanen er endret", "rail": "Rekkverkshøyden er endret"}
 
 # what is in the plan but not yet on the sheets. Nothing can be issued before it is drawn and taken out here
-NOT_DRAWN = ["the path from the yard behind down to the front door (`arrival` in the plan) is on no sheet: draw it on the ground plans and the site plan",
+NOT_DRAWN = ["the roofed place outdoors with its fireplace, deck and stairs (`place` in the plan) is only an outline on the site plan: it needs a plan, sections, facades, a roof and foundations of its own, and the ground plans its digging",
+             "the roofs are covered with black steel pans, which the facades, the roof plan and the details do not show",
+             "the path from the yard behind down to the front door (`arrival` in the plan) is on no sheet: draw it on the ground plans and the site plan",
              "the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard",
              "the roof over the storage is a concrete slab in the plan, but joists, a girder and the steel beam SB1 on A-12, the sections, the details, the framing plan, the loads on the ground, the quantities and V-20"]
 

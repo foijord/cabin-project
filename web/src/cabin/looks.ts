@@ -59,18 +59,42 @@ mat3x2 flatOn(vec3 n) {
   return a.z >= max(a.x, a.y) ? mat3x2(1, 0, 0, 1, 0, 0) : a.x > a.y ? mat3x2(0, 0, 1, 0, 0, 1) : mat3x2(1, 0, 0, 0, 0, 1);
 }`;
 
-const SKY = /* glsl */ `
-uniform sampler2D sky; uniform float skyGain; uniform vec3 clear[18], sun;
+/** The light of a clear sky, as clear_sky() in web_pack.py has it: a picture of it would show streaks. `row` is 0 at the horizon and 1 straight up. */
+const CLEAR = /* glsl */ `
+uniform vec3 clear[18], sun;
+vec3 clearSky(vec3 d, float row) {
+  float towards = dot(d, sun), glow = pow(1.5776 - 1.52 * towards, -1.5), high = max(row, 0.17);
+  vec3 light = vec3(0.0);
+  for (int i = 5; i >= 0; i--) light = light * high + clear[i] + clear[i + 6] * towards * towards + clear[i + 12] * glow;
+  return light;
+}`;
+const SKY = CLEAR + /* glsl */ `
+uniform sampler2D sky; uniform float skyGain;
 vec3 skyIn(vec3 d) {
   float up = asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, row = sign(up) * sqrt(abs(up)); // the picture has most of its rows close to the horizon
   // how much of the sky is seen past the land: 1 where there is nothing else
   vec3 share = lightIn(textureLod(sky, vec2(0.5 + atan(d.x, d.y) / 6.2831853, 0.5 - 0.5 * row), 0.0).rgb * sqrt(skyGain / (1.0 + skyGain)), skyGain);
   share = mix(share, vec3(1.0), smoothstep(0.70, 0.86, min(share.r, min(share.g, share.b)))); // close to the trees, compression leaves bare sky a step or two short of white
-  // the clear sky itself, as clear_sky() in web_pack.py has it: a picture of it would show streaks
-  float towards = dot(d, sun), glow = pow(1.5776 - 1.52 * towards, -1.5), high = max(row, 0.17);
-  vec3 light = vec3(0.0);
-  for (int i = 5; i >= 0; i--) light = light * high + clear[i] + clear[i + 6] * towards * towards + clear[i + 12] * glow;
-  return share * light;
+  return share * clearSky(d, row);
+}`;
+/** Roofing of black steel, pressed like pans. What the picture has is the light it scatters, and that is little: what you see is mostly the sky mirrored in its waves, which changes as you move. */
+const STEEL = CLEAR + /* glsl */ `
+uniform vec3 ridge; // which way the ridges run, and how steep the roofs are
+const float WAVE = 0.183; // metres from one wave to the next, and they are counted from the middle of the scene. See pans() in build_scene.py
+vec3 steel(vec3 c, vec3 p) {
+  vec3 dx = dFdx(p), dy = dFdy(p), side = vec3(ridge.xy, 0.0), across = vec3(ridge.y, -ridge.x, 0.0), face = normalize(cross(dx, dy));
+  face *= sign(face.z);
+  if (face.z < 0.6) return c * 0.5; // the lip of a row
+  vec3 out_ = normalize(vec3(0.0, 0.0, 1.0) + across * ridge.z * sign(dot(face, across))); // square to the slope, on whichever side of the ridge this is
+  float turn = 6.2831853 * dot(p, side) / WAVE, high = 0.5 + 0.5 * cos(turn);
+  float steep = -0.036 * 1.7 * pow(max(high, 0.001), 0.7) * 0.5 * sin(turn) * 6.2831853 / WAVE;
+  steep *= 1.0 - smoothstep(0.2, 0.55, max(length(dx), length(dy)) / WAVE); // too far away to see one wave from the next
+  vec3 n = normalize(out_ - side * steep), v = normalize(cameraPosition - p), r = reflect(-v, n);
+  float up_ = asin(clamp(r.z, -1.0, 1.0)) / 1.5707963, lit = smoothstep(0.005, 0.012, dot(c, vec3(0.3, 0.6, 0.1)));
+  vec3 round_ = clearSky(r, sign(up_) * sqrt(abs(up_))) * smoothstep(-0.05, 0.45, r.z); // low down it mirrors the dark trees
+  c += round_ * (0.032 + 0.45 * pow(1.0 - max(dot(n, v), 0.0), 5.0));
+  c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.45); // black paint takes on less of the blue than a mirror would
+  return c + lit * vec3(1.0, 0.94, 0.85) * 0.9 * pow(max(dot(r, sun), 0.0), 90.0);
 }`;
 
 /** The surface of the sea: ripples, the shore and sky mirrored in them, and what lies below seen through it. */
@@ -134,6 +158,8 @@ export interface Shared {
   /** What a clear sky is made of, and where the sun stands. */
   clear: { value: THREE.Vector3[] };
   sun: { value: THREE.Vector3 };
+  /** Which way the ridges of the new roofs run, east and north, and how much they fall for every metre out. */
+  ridge: { value: THREE.Vector3 };
   /** What the sea mirrors, and how to find a spot in that picture. */
   reflection: { value: THREE.Texture };
   project: { value: THREE.Matrix4 };
@@ -152,10 +178,10 @@ function material(shared: Shared, brightness: Brightness, uniforms: Record<strin
 
 /** Walls, floors, furniture: a picture with the light in it, and close by the grain of what they are made of. */
 export function painted(shared: Shared, name: string, map: THREE.Texture, brightness: Brightness) {
-  return material(shared, brightness, { map: { value: map }, gain: { value: shared.gain[name] }, grains: shared.grains, ...sea(shared) }, /* glsl */ `
+  return material(shared, brightness, { map: { value: map }, gain: { value: shared.gain[name] }, grains: shared.grains, ridge: shared.ridge, ...sea(shared) }, /* glsl */ `
     attribute vec4 grain; // which way it runs, and what kind of surface it is
     varying vec2 on; varying vec3 at; flat varying vec3 along; flat varying int kind;
-    void main() { on = uv; along = grain.xyz; kind = int(grain.w + 0.5); vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, SEA + GRAIN + /* glsl */ `
+    void main() { on = uv; along = grain.xyz; kind = int(grain.w + 0.5); vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, SEA + GRAIN + STEEL + /* glsl */ `
     uniform sampler2D map; varying vec2 on; varying vec3 at; flat varying vec3 along; flat varying int kind;
     float closeBy() {
       vec3 dx = dFdx(at), dy = dFdy(at);
@@ -174,7 +200,9 @@ export function painted(shared: Shared, name: string, map: THREE.Texture, bright
       return grainAt(3, p, px, py, 0.35);
     }
     void main() {
-      vec3 c = lightIn(texture2D(map, on).rgb, gain) * closeBy();
+      vec3 c = lightIn(texture2D(map, on).rgb, gain);
+      if (kind == 0 && dot(along, along) > 1.0) c = steel(c, at);
+      else c *= closeBy();
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);

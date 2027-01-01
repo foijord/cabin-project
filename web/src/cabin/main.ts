@@ -22,7 +22,7 @@ interface Stage {
 const STAGES: Record<StageName, { trees: number; title: string; facts: string }> = {
   today: { trees: 2, title: "The cabin today", facts: "Measured from drone photos taken in 2024. The yard behind it is from an air photo from 2026." },
   dig: { trees: 4, title: "The groundwork", facts: "What has to go before the new cabin can be built, and what goes back." },
-  new: { trees: 1, title: "The new cabin", facts: "12.7 × 6.8 m, three bedrooms and hems. The deck is as high as today's, with storage and tank room under it." },
+  new: { trees: 1, title: "The new cabin", facts: "12.7 × 6.8 m, three bedrooms and hems. Storage under the deck, which is as high as today's, and a roofed place with a fireplace by the annex." },
 };
 interface Spot {
   id: string;
@@ -56,7 +56,7 @@ async function start() {
   const store = new Store((share) => {
     $("bar").style.width = `${Math.round(share * 100)}%`;
   });
-  const pictures = ["horizon", "above-wide", "above-near", "cabin-out", "cabin-in", "yard-out", "yard-in", "site", "tub", "neighbour", "trees"];
+  const pictures = ["horizon", "above-wide", "above-near", "cabin-out", "cabin-in", "yard-out", "yard-in", "place", "site", "neighbour", "trees"];
   await store.open(pictures.map((name) => `${name}-small`));
   const { model } = store;
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -71,7 +71,7 @@ async function start() {
   const plain = new THREE.DataArrayTexture(new Uint8Array(6).fill(128), 1, 1, 6); // until the grain is there: no lighter and no darker
   plain.format = THREE.RedFormat;
   plain.needsUpdate = true;
-  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
+  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, ridge: { value: new THREE.Vector3(...model.cabin.inland, model.cabin.slope) }, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
   const uses = new Map<string, THREE.IUniform[]>(); // where each picture is shown, to put a sharper one in its place
   const groups: Record<Version, THREE.Group> = { whole: new THREE.Group(), hems: new THREE.Group(), rooms: new THREE.Group() };
   const fresh = new THREE.Group(); // what there is only with the new cabin
@@ -113,7 +113,7 @@ async function start() {
   lands.set("new", { mesh: near, land, window: model.above.near, high: heights(renderer, near, model.above.near), cover: null });
   const solid: Record<string, THREE.Mesh> = {
     out: add("cabin-out", "outside", groups.whole), in: add("cabin-in", "rooms", groups.whole),
-    yard: add("yard-out", "outside", fresh), store: add("yard-in", "store", fresh), site: add("site", "outside"), tub: add("tub", "outside"), neighbour: add("neighbour", "outside"),
+    yard: add("yard-out", "outside", fresh), store: add("yard-in", "store", fresh), site: add("site", "outside"), place: add("place", "outside", fresh), neighbour: add("neighbour", "outside"),
   };
   const panes = clearGlass(shared);
   const glass: THREE.Mesh[] = [];
@@ -127,7 +127,7 @@ async function start() {
   for (const name of Object.keys(model.shapes).filter(isPane)) {
     const mesh = pane(name);
     if (name === "cabin-clear" || name === "yard-clear") glass.push(mesh);
-    (name.startsWith("cabin") ? groups.whole : name.startsWith("hems") ? groups.hems : name.startsWith("rooms") ? groups.rooms : name.startsWith("yard") ? fresh : scene).add(mesh);
+    (name.startsWith("cabin") ? groups.whole : name.startsWith("hems") ? groups.hems : name.startsWith("rooms") ? groups.rooms : /^(yard|place)/.test(name) ? fresh : scene).add(mesh);
   }
 
   /** What the mirror in the bathroom shows: the room, seen once from the middle of it. */
@@ -192,10 +192,10 @@ async function start() {
   uses.set("horizon", [dome, bay].map((mesh) => mesh.material.uniforms.sky).concat([panes, dark].map((material) => material.uniforms.sky)));
 
   // ---------- floors and walls to walk between ----------
-  const { cabin, storage, deck } = model;
-  const always = [solid.site, solid.tub];
+  const { cabin, storage, deck, place: roofed } = model;
+  const always = [solid.site];
   const stages = new Map<StageName, Stage>([
-    ["new", { group: fresh, ground: [near, wide], things: [solid.yard, solid.store], earth: new Solid([near, wide]), built: new Solid([solid.yard, ...always]), walls: new Solid([solid.in, solid.out, solid.yard, solid.store, ...always, ...glass]) }],
+    ["new", { group: fresh, ground: [near, wide], things: [solid.yard, solid.store, solid.place], earth: new Solid([near, wide]), built: new Solid([solid.yard, solid.place, ...always]), walls: new Solid([solid.in, solid.out, solid.yard, solid.store, solid.place, ...always, ...glass]) }],
   ]);
   const here = () => stages.get(stage)!;
   const down = new THREE.Vector3(0, 0, -1);
@@ -207,7 +207,7 @@ async function start() {
   mover.ground = (x, y) => Math.max(0, below(here().earth, new THREE.Vector3(x, y, 60), 60)); // or the sea. A roof or a deck does not lift you
   mover.sight = (eye, aim) => {
     let high = -Infinity;
-    for (let s = 0.24; s < 1; s += 0.04) high = Math.max(high, (mover.ground(aim.x + (eye.x - aim.x) * s, aim.y + (eye.y - aim.y) * s) - aim.z) / s);
+    for (let s = 0.24; s < 1; s += 0.02) high = Math.max(high, (mover.ground(aim.x + (eye.x - aim.x) * s, aim.y + (eye.y - aim.y) * s) - aim.z) / s);
     return aim.z + Math.min(high + 0.15, 1.2 * Math.hypot(eye.x - aim.x, eye.y - aim.y));
   };
   const ray = new THREE.Raycaster();
@@ -248,12 +248,23 @@ async function start() {
     const [x0, t0, x1, t1] = storage.walls;
     return stage === "new" && x > x0 && x < x1 && t > t0 && t < t1 && h > -0.3 && h < storage.height + 0.1;
   };
+  /** Whether this is under, behind or on the roof of the place outdoors. */
+  const atPlace = (p: THREE.Vector3) => {
+    const [x, t] = within(cabin, p);
+    const [x0, t0, x1, t1] = roofed.roof;
+    return stage === "new" && x > x0 && x < x1 && t > t0 && t < t1 && p.z > roofed.floor - 0.3;
+  };
   const onDeck = (p: THREE.Vector3) => [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]].some(([x, y]) => inside(deck, p.x + x, p.y + y));
   /** How high the eyes are above sea level for someone standing here. */
   const standing = (p: THREE.Vector3): number | null => {
     if (inCabin(p)) return cabin.floor + (within(cabin, p)[2] > cabin.loft.floor + 0.2 ? cabin.loft.floor + 0.95 : 1.6);
     if (inStore(p)) return storage.floor + 1.55;
     if (stage === "new" && p.z > cabin.deck + 0.3 && onDeck(p)) return cabin.deck + 1.62; // also by the railing and the chairs
+    if (atPlace(p)) {
+      const [x, t] = within(cabin, p);
+      const behind = x < roofed.walls[0] || t > roofed.walls[3]; // there you stand on the hill, and never up on its roof or its table
+      return behind ? mover.ground(p.x, p.y) + 1.65 : roofed.floor + 1.62;
+    }
     const from = p.clone().setZ(p.z + 0.2);
     const ground = Math.max(below(here().earth, from), below(here().built, from));
     return ground > -Infinity ? Math.max(ground, 0.2) + 1.65 : null;
@@ -285,12 +296,15 @@ async function start() {
   // ---------- places to go ----------
   const at = (axes: Axes, from: number[], to: number[], view: number, foot = true): Stand => ({ eye: place(axes, from[0], from[1], from[2]), aim: place(axes, to[0], to[1], to[2]), wide: view, foot });
   const drop = cabin.deck - cabin.floor;
+  const up = model.place.floor - cabin.floor;
   const spots: Spot[] = [
-    { id: "sea", name: "From the sea", stand: () => ({ eye: new THREE.Vector3(-14, 43, 9), aim: place(cabin, -0.6, 1, 0.6), wide: 62, foot: false }), upright: 44 },
+    { id: "sea", name: "From the sea", stand: () => ({ eye: new THREE.Vector3(-14, 43, 9), aim: place(cabin, -2.4, 1, 0.6), wide: 62, foot: false }), upright: 50 },
     { id: "rooms", name: "Rooms from above", version: "rooms", stand: () => at(cabin, [0, 12.6, 23], [0, 6.3, 0], 60, false), upright: 33, whole: true },
     { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44, whole: true },
     { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: false }) },
     { id: "deck", name: "Deck", stand: () => at(cabin, [1.0, -1.2, drop + 1.62], [-3.2, -20, -0.6], 84) },
+    { id: "place", name: "Outdoor place", stand: () => at(cabin, [-6.8, -5.25, up + 1.62], [-9.75, -1.75, up + 1.15], 84) },
+    { id: "fire", name: "By the fire", stand: () => at(cabin, [-10.5, -0.95, up + 1.45], [-7.4, -4.5, up + 0.85], 88) },
     { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81, false) },
     { id: "store-in", name: "In the storage", stand: () => at(storage, [1.5, 0.75, 1.55], [5.3, 4.3, 0.95], 98) },
     { id: "east", name: "East side", stand: () => at(cabin, [4.75, 4.9, 1.45], [4.4, -4.2, -1.7], 78) },
@@ -318,7 +332,7 @@ async function start() {
     { id: "today-back", name: "Behind", stage: "today", stand: () => at(old, [1.5, 22, 6.4], [0.3, 10, 0], 62, false) },
     { id: "today-above", name: "From above", stage: "today", stand: () => at(old, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44, whole: true },
     { ...sea, id: "groundwork", stage: "dig" },
-    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [13, 1.5, 15], [-0.4, 2.9, -1.4], 56, false), upright: 50, whole: true },
+    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [12.5, -4.5, 19], [-2.9, 1.3, -0.6], 58, false), upright: 52, whole: true },
     { ...lawn, id: "dig-lawn", stage: "dig" },
     { id: "dig-in", name: "In the pit", stage: "dig", stand: () => at(cabin, [2.5, -4.9, -0.88], [-3.2, 1.6, -0.9], 90) },
     { ...arrival, id: "dig-back", name: "Behind", stage: "dig" },
@@ -433,7 +447,8 @@ async function start() {
       const [x, t] = within(storage, camera.position);
       const [floor, tankRoom] = storage.areas;
       text = x > storage.tank[0] && t < storage.tank[1] ? `Tank room, ${tankRoom.toFixed(1)} m².` : `Storage, ${floor.toFixed(0)} m², ${storage.height.toFixed(2)} m high at the back and ${storage.head.toFixed(2)} m by the doors.`;
-    } else if (stage === "new" && mover.walking && inside(deck, camera.position.x, camera.position.y) && camera.position.z > cabin.deck) text = `Deck, ${area(deck).toFixed(0)} m². The table stands where it stands today.`;
+    } else if (atPlace(camera.position) && camera.position.z < roofed.floor + roofed.high) text = `Roofed place outdoors, ${roofed.area.toFixed(0)} m². Open to the east, with glass towards the sea.`;
+    else if (stage === "new" && mover.walking && inside(deck, camera.position.x, camera.position.y) && camera.position.z > cabin.deck) text = `Deck, ${area(deck).toFixed(0)} m². The table stands where it stands today.`;
     facts.classList.toggle("here", text !== "");
     text ||= STAGES[stage].facts;
     if (facts.textContent !== text) facts.textContent = text;
@@ -641,7 +656,7 @@ async function start() {
     if (upright(hit) > (here().ground.includes(hit.object) ? 0.6 : 0.985)) {
       const spot = hit.point.clone().setZ(hit.point.z + 0.5);
       const high = standing(spot);
-      const roof = (hit.object === solid.out && !inCabin(spot) && !inside(deck, spot.x, spot.y)) || (stage === "today" && hit.point.z > cabin.floor + 1);
+      const roof = (hit.object === solid.out && !inCabin(spot) && !inside(deck, spot.x, spot.y)) || (stage === "today" && hit.point.z > cabin.floor + 1) || (hit.object === solid.place && hit.point.z > roofed.floor + 1.9);
       if (high !== null && !roof && high - hit.point.z < 1.9) return mover.step(spot.setZ(high));
     }
     const flat = hit.point.clone().sub(mover.eye).setZ(0);
@@ -711,6 +726,7 @@ async function start() {
     out: { outside: 1.32, rooms: 3.2, store: 3.0 },
     rooms: { outside: 2.0, rooms: 7.0, store: 4.0 },
     store: { outside: 1.9, rooms: 3.2, store: 4.6 },
+    place: { outside: 1.85, rooms: 3.2, store: 3.0 },
   };
   let grown: ReturnType<typeof growth> | null = null; // the plants round your feet
   let last = performance.now();
@@ -747,7 +763,7 @@ async function start() {
     const seconds = Math.min(0.1, (now - last) / 1000);
     last = now;
     const indoors = version === "whole" && inCabin(camera.position);
-    const set = settings[indoors ? "rooms" : inStore(camera.position) ? "store" : "out"];
+    const set = settings[indoors ? "rooms" : inStore(camera.position) ? "store" : atPlace(camera.position) && camera.position.z < roofed.floor + roofed.high ? "place" : "out"];
     const pace = settle ? 1 : 1 - Math.exp(-seconds * 3.2);
     settle = false;
     const wider = indoors ? adapt(camera.position) : 1;
@@ -859,7 +875,7 @@ async function start() {
   };
   if (fine) await sharpen(["cabin-out", "yard-out", "above-near"]);
   if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without
-  if (fine) await sharpen(["cabin-in", "site", "yard-in", "tub", "trees", "neighbour", "above-wide", "horizon"]);
+  if (fine) await sharpen(["cabin-in", "place", "site", "yard-in", "trees", "neighbour", "above-wide", "horizon"]);
   document.documentElement.dataset.ready = fine ? "2" : "1";
   // Then the other stages, so that you can go back and forth between them without waiting.
   const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};

@@ -71,8 +71,7 @@ def overview(book):
     v.shape(LineString(d.site["road"]).buffer(1.65).exterior.coords[:-1], "faint", "soft")
     v.shape(g.BOAT.exterior.coords[:-1], "edge", "#e7c9c9")
     v.shape(g.ANNEX.exterior.coords[:-1], "edge", "roof")
-    for q in ("upper_deck", "lower_deck"):
-        v.shape(d.site[q], "thin", "deck")
+    v.shape(g.W(d.PLACE_DECK), "thin", "deck")
     v.shape(g.W(d.DECK_RING), "hidden", None)
     v.shape(g.W(g.CABIN), "cut", "#e9edf0")
     v.shape(g.W(g.STORE), "cut", "soft")
