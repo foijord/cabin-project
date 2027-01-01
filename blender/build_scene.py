@@ -408,7 +408,7 @@ M = {
     "tiles": roofing("tiles", "#9b4038", "#b8594c", 0.30, 0.34),
     "shingle": roofing("shingle", "#5f5a58", "#807a76", 0.30, 0.16),
     "white": Mat("white", "#e9e9e6", 0.45).mat,
-    "black": Mat("black", "#17181a", 0.55).mat,
+    "black": Mat("black", "#17181a", 0.55).mat, "groove": Mat("groove", "#8d8c88", 0.8).mat,
     "red trim": Mat("red trim", "#7e3a34", 0.5).mat,
     "metal": Mat("metal", "#a9acae", 0.35).mat,
     "steel pans": Mat("steel pans", "#1d1f22", 0.36).mat, "steel trim": Mat("steel trim", "#1d1f22", 0.40).mat,
@@ -873,10 +873,12 @@ def boathouse():
 
 
 ANNEX = Frame(P["AEA"], P["ANE"] - P["AEA"])  # x north from the ridge, y west along it
+ANNEX_WALLS = (-1.96, 0.66, 1.96, 7.45)  # south, the front of the toilet room and of the posts of the porch, north, and the back; the second and the last in from the edge of the roof
 
 
 def annex():
-    """Red with white trim, as it was painted between July and October 2024. The west and south side are guesses."""
+    """Red with white trim, as it was painted between July and October 2024. Under the overhang of the roof a room with the toilet takes the south half, and the porch the other. The west side is a
+    guess, and so is how high the window over the toilet door goes: the photo shows only its lower edge."""
     f = ANNEX
     sign = 1 if f.local((-21.32, 14.36))[1] > 0 else -1
 
@@ -890,32 +892,55 @@ def annex():
     under = lambda x: ridge - slope * abs(x) - 0.10
     for side in (-1, 1):
         f.beam("annex fascia", (side * (e - 0.03), 0, eave - 0.20), (side * (e - 0.03), sign * 7.75, eave - 0.20), 0.03, 0.17, "white")
-    north, south, front, back = 1.96, -1.52, 2.35, 7.45
-    foot, porch = P["AWB"][2], P["AWB"][2] + 0.31
-    for x, turn in ((north, 1), (south, -1)):
-        ends = [(x, sign * front, foot), (x, sign * back, foot), (x, sign * back, under(x)), (x, sign * front, under(x))]
-        f.panel("annex wall", ends if (turn * sign) > 0 else [ends[1], ends[0], ends[3], ends[2]], "red boards")
-    for d in (front, back):
-        ring = [(south, sign * d, foot), (north, sign * d, foot), (north, sign * d, under(north)), (0, sign * d, under(0)), (south, sign * d, under(south))]
-        f.panel("annex gable", ring, "red boards")
+    south, edge, north, back = ANNEX_WALLS
+    front = 2.35  # the wall behind the porch
+    room = -0.20  # the wall between the toilet room and the porch
+    foot, porch, deck = P["AWB"][2], new_site.ANNEX_FLOOR, P["DE"][2]
+    outline = [(north, front), (north, back), (south, back), (south, edge), (room, edge), (room, front)]
+    for (x0, d0), (x1, d1) in zip(outline, outline[1:] + outline[:1]):  # from the left end to the right one as you see the wall from outside
+        ring = [(x0, sign * d0, foot), (x1, sign * d1, foot), (x1, sign * d1, under(x1)), *([(0, sign * d0, under(0))] if x0 * x1 < 0 else []), (x0, sign * d0, under(x0))]
+        f.panel("annex wall" if x0 == x1 else "annex gable", ring[::sign], "red boards")
+    for x0, x1 in ((south - 0.015, south + 0.10), (room - 0.10, room + 0.015)):
+        box("annex corner", x0, edge - 0.015, x1, edge + 0.10, deck, under(max(abs(x0), abs(x1))) - 0.02, "red boards")
     box("annex floor", south, front, north, back, foot - 0.02, foot + 0.02, "black")
-    # the porch: a raised floor in the north corner, two posts and a rail on both sides, open towards the deck
-    box("annex porch floor", 0.05, 0.66, north, front, porch - 0.30, porch, "red boards")
-    for x in (0.11, north - 0.06):
+    # the porch: two posts, and a rail of three boards with a cap towards the water and beside the toilet room, open towards the deck in between
+    box("annex porch floor", room, edge, north, front, porch - 0.26, porch - 0.025, "red boards")
+    box("annex porch boards", room, edge - 0.02, north, front, porch - 0.025, porch, "weathered")
+    posts = (0.11, north - 0.06)
+    for x in posts:
         box("annex post", x - 0.05, 0.67, x + 0.05, 0.77, porch, under(x), "red boards")
-        for z in (0.05, 0.28, 0.51, 0.74):
-            box("annex rail", x - 0.02, 0.77, x + 0.02, front, porch + z, porch + z + 0.12, "red boards")
-    box("annex beam", south - 0.02, 0.66, north + 0.02, 0.78, under(north) - 0.02, under(north) + 0.14, "red boards")
-    # white doors: a plank door on the deck, and two glass doors on the porch
-    box("annex door trim", -1.21, front - 0.03, -0.13, front, foot + 0.05, foot + 2.21, "white")
-    box("annex door", -1.13, front - 0.05, -0.21, front - 0.03, foot + 0.07, foot + 2.12, "white boards")
-    box("annex handle", -0.36, front - 0.09, -0.24, front - 0.05, foot + 1.02, foot + 1.05, "metal")
+    box("annex post", north - 0.08, 1.47, north - 0.01, 1.54, porch, porch + 0.89, "red boards")
+    for z in (0.16, 0.41, 0.66):
+        box("annex rail", north - 0.01, 0.67, north + 0.015, front, porch + z, porch + z + 0.14, "red boards")
+        box("annex rail", room, 0.645, posts[0] + 0.05, 0.67, porch + z, porch + z + 0.14, "red boards")
+    box("annex rail cap", north - 0.10, 0.77, north + 0.03, front, porch + 0.89, porch + 0.93, "red boards")
+    box("annex rail cap", room, 0.63, posts[0] - 0.05, 0.75, porch + 0.89, porch + 0.93, "red boards")
+    box("annex beam", room, edge, north + 0.18, 0.78, under(north) - 0.02, under(north) + 0.14, "red boards")
+    # the toilet room: a white plank door on the deck, and a window over it under the slope of the roof
+    flat = lambda name, ring, d0, d1, mat: f.upright(name, ring, *sorted((sign * d0, sign * d1)), mat)
+    box("annex door trim", -1.55, edge - 0.03, -0.56, edge, deck + 0.01, deck + 2.08, "white")
+    box("annex door trim", -1.58, edge - 0.05, -0.53, edge, deck + 2.08, deck + 2.16, "white")
+    def planks(x0, x1, d, z0, z1, n, deep=0.015):
+        """Upright boards side by side with a groove between them, `deep` thick in front of a darker ground."""
+        box("annex door", x0, d - deep * 0.4, x1, d, z0, z1, "groove")
+        for k in range(n):
+            a, b = (x0 + (x1 - x0) * (k + q) / n for q in (0, 1))
+            box("annex door", a + 0.002 * (k > 0), d - deep, b - 0.002 * (k < n - 1), d - deep * 0.3, z0, z1, "white")
+
+    planks(-1.43, -0.68, edge - 0.03, deck + 0.08, deck + 2.04, 7)
+    box("annex handle", -0.86, edge - 0.09, -0.74, edge - 0.045, deck + 1.08, deck + 1.11, "metal")
+    sill, x0, x1 = deck + 2.34, -1.56, -0.34
+    for name, inside, out, mat in (("annex window trim", 0, 0.03, "white"), ("annex glass", 0.075, 0.036, "glass")):
+        flat(name, [(x0 + inside, sill + inside), (x1 - inside, sill + inside), (x1 - inside, under(x1 - inside) - 0.04 - inside), (x0 + inside, under(x0 + inside) - 0.04 - inside)], edge - out, edge, mat)
+    # two glass doors on the porch, and the lamp beside them
+    box("annex lamp", 1.82, front - 0.07, 1.92, front, porch + 1.42, porch + 1.61, "white")
     low, top = porch + 0.10, porch + 2.05
     box("annex door trim", 0.36, front - 0.03, 1.78, front, low - 0.06, top + 0.08, "white")
     for x0, x1 in ((0.44, 1.06), (1.08, 1.70)):
         box("annex glass", x0 + 0.09, front - 0.045, x1 - 0.09, front - 0.035, low + 0.52, top - 0.09, "glass")
-        for u0, u1, z0, z1 in ((x0, x1, low, low + 0.52), (x0, x1, top - 0.09, top), (x0, x0 + 0.09, low, top), (x1 - 0.09, x1, low, top)):
+        for u0, u1, z0, z1 in ((x0, x0 + 0.09, low, top), (x1 - 0.09, x1, low, top), (x0 + 0.09, x1 - 0.09, top - 0.09, top), (x0 + 0.09, x1 - 0.09, low, low + 0.09), (x0 + 0.09, x1 - 0.09, low + 0.45, low + 0.52)):
             box("annex sash", u0, front - 0.06, u1, front - 0.03, z0, z1, "white")
+        planks(x0 + 0.09, x1 - 0.09, front - 0.03, low + 0.09, low + 0.45, 5)
     # the window towards the water: two casements, each with a vent on top
     a, b = (abs(f.local(P[n])[1]) for n in ("AW1", "AW3"))
     middle, vent = (a + b) / 2, P["AW1"][2] + 1.03
@@ -923,7 +948,7 @@ def annex():
         ends = sorted((sign * w0, sign * w1))
         f.window("x+", *ends, P["AW1"][2], vent - 0.03, north, "white", bar=0.05)
         f.window("x+", *ends, vent + 0.03, P["AW2"][2], north, "white", bar=0.05)
-    for d in (2.75, 4.8, 7.0):
+    for d in (1.1, 2.75, 4.8, 7.0):
         for x in (south + 0.25, north - 0.22):
             box("annex pier", x - 0.17, d - 0.17, x + 0.17, d + 0.17, 1.6, foot, "concrete")
 
@@ -1381,6 +1406,7 @@ def build_terrain():
         fields = {n: np.maximum(a, walk) if n == "road" else a * (1 - walk) for n, a in fields.items()}
     by_the_annex = [] if CLEARED else [(site["lower_deck"], P["DE"][2] - 0.25, P["DE"][2] - 0.03, 0.5), (site["upper_deck"], P["DU"][2] - 0.25, P["DU"][2] - 0.03, 0.5)]
     rest = [*([] if DIG else [(terrace_ring(), DECK - 0.3, *([] if NEW else [DECK - 0.04, 2.5]))]), *by_the_annex, (site["stone_terrace"], 0.02),
+            ([ANNEX(x, math.copysign(d, ANNEX.local((-21.32, 14.36))[1]), 0) for x in ANNEX_WALLS[::2] for d in ANNEX_WALLS[1::2][::1 if x < 0 else -1]], P["AWB"][2] - 0.05),
             ([P["BBE"], P["BBN"], P["BBW"], P["BBE"] + P["BBW"] - P["BBN"]], P["BBE"][2] - 0.1), ([P["JE"], P["JW"], P["JSW"], P["JSE"]], 0.25), (jetty_ring(), 0.0),
             (site["neighbour"]["deck"], site["neighbour"]["ridge"][0][2] - 3.4), (site["neighbour"]["jetty"], 0.2)]
     if NEW:
@@ -1699,6 +1725,8 @@ def look(view):
                "east-side": ((4.75, sea - 4.9, FLOOR + 1.55), (4.35, sea + 4.4, FLOOR - 1.75), 24, 0.6)}
     under = {"storage": ((8.6, 6.6, STORE + 1.7), (4.4, -0.3, STORE + 1.8), 21, 0.6), "storage-inside": ((1.45, -0.62, STORE + 1.55), (5.3, -4.4, STORE + 0.9), 15, 1.9),
              "tank-room": ((11.9, -0.35, STORE + 1.85), (8.15, -1.5, STORE + 0.95), 21, 0.6), "tank-inside": ((8.05, -0.62, STORE + 1.55), (6.5, -2.2, STORE + 0.85), 15, 2.2)} if NEW else {}  # in the axes of the deck's front edge
+    boards = P["DE"][2]  # the deck by the annex; these two in the axes of the annex: from that deck, and along the line of sight of the photo its front was measured in
+    entry = {"annex": ((0.55, -3.5, boards + 1.62) if NEW else (-0.35, -5.6, boards + 2.05), (-0.05, 1.2, boards + 1.05), 18 if NEW else 23, 0.55), "annex-far": ((-8.56, -26.04, 10.82), (0.2, 0.4, boards + 1.15), 125, 0.55)}
     if view == "section":  # from the east, with the sea to the right; what is nearer than the slice is left out
         x, y0, z0, y1, z1 = new_cabin.SECTION
         wide, tall = y1 - y0, z1 - z0
@@ -1711,8 +1739,8 @@ def look(view):
         lens.type, lens.ortho_scale, scene.view_settings.exposure = "ORTHO", max(wide, tall), 0.65
         camera.location = CABIN((x0 + x1) / 2, (y0 + y1) / 2, FLOOR + 40)
         camera.rotation_euler = (0, 0, math.atan2(CABIN.x[1], CABIN.x[0]))
-    elif view in lawn or view in indoors or view in under:
-        place, spot = next((axes, spots[view]) for axes, spots in ((lambda *at: at, lawn), (CABIN, indoors), (EDGE, under)) if view in spots)
+    elif view in lawn or view in indoors or view in under or view in entry:
+        place, spot = next((axes, spots[view]) for axes, spots in ((lambda *at: at, lawn), (CABIN, indoors), (EDGE, under), (ANNEX, entry)) if view in spots)
         eye, aim, lens.lens = Vector(place(*spot[0])), Vector(place(*spot[1])), spot[2]
         scene.view_settings.exposure = spot[3] if len(spot) > 3 else 0.40
         if "rooms" in show:

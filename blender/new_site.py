@@ -52,6 +52,7 @@ if _room:
     YARD = STORAGE[2] + _room["yard"], STEPS[-1][0]  # the level ground outside its door goes so far east, and inland to the foot of the steps
 PLACE = nc.PLAN["place"]  # the roofed place outdoors, its deck, and the stairs up to it
 PLACE_BOX, PLACE_DECK = tuple(PLACE["walls"]), [tuple(p) for p in PLACE["deck"]]
+ANNEX_FLOOR = float(P["AWB"][2]) + 0.24  # the floor of the annex and of its porch
 UP = round(float(P["DE"][2]) - FLOOR, 3)  # they are level with today's deck by the annex, so nobody has to take a step between the two
 PLACE_EAVE = PLACE["clear"] + PLACE["beam"] + PLACE["roof"]  # the top of its roof over the walls, and at the ridge, both over its floor
 PLACE_RIDGE = PLACE_EAVE + (PLACE_BOX[2] - PLACE_BOX[0]) / 2 * math.tan(math.radians(PLACE["pitch"]))
@@ -383,12 +384,16 @@ def pump_pipe():
 
 def pipe_lines():
     """Every pipe as (kind, how thick it is drawn, [(x, t, height)]), with the ends that come down from the rooms. For the views that look through the ground."""
-    annex = float(P["AWB"][2]) + 0.31 - FLOOR  # the floor of the annex
-    out = []
+    plan, out = {q["name"]: q for q in nc.PLAN["pipes"]["runs"]}, []
     for name, (size, run) in pipes().items():
         (x, t, z), up = run[0], size / 2
-        top = {"annex": annex, "stack": 1.5}.get(name, 0.02)
-        out.append(("sewer", size * 0.9, [(x, t, top + up), *((a, b, c + up) for a, b, c in run)]))
+        top = {"annex": ANNEX_FLOOR - FLOOR, "stack": 1.5}.get(name, 0.02)
+        start = [(x, t, top + up)]
+        if "under_floor" in plan[name]:  # from the toilet it hangs under the floor as far as the outer wall, and goes down there
+            (x0, t0), (x1, t1) = plan[name]["under_floor"]
+            high = plan[name]["hangs"] + up
+            start = [(x0, t0, top + up), (x0, t0, high), (x1, t1, high - math.dist((x0, t0), (x1, t1)) / nc.PLAN["pipes"]["fall"])]
+        out.append(("sewer", size * 0.9, [*start, *((a, b, c + up) for a, b, c in run)]))
     run = pump_pipe()
     out.append(("pressure", 0.075, run))
     dry = [(x + 0.30, t, z) for x, t, z in run if t > -0.5 and x > 4]  # the water comes in the same trench

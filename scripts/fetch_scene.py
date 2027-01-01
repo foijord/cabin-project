@@ -26,7 +26,7 @@ RAW = ROOT / "data" / "raw"
 PUBLIC = ROOT / "web" / "public" / "data"
 PROVENANCE_JSON = ROOT / "data" / "provenance.json"
 
-USER_AGENT = "cabin-project/1.0 (public Geonorge extract; +https://github.com/foijord/cabin-project)"
+USER_AGENT = "terrain-extract/1.0"
 ADDRESS_QUERY = "Kalsneset 27 Søgne"
 HALF_EXTENT_M = 300
 # Metres of DTM kept around the registered parcel. The viewer window below is the

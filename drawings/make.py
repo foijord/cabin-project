@@ -43,6 +43,7 @@ PARTS = {"partitions": "Innervegger er flyttet", "openings": "Vinduer og dører 
 # what is in the plan but not yet on the sheets. Nothing can be issued before it is drawn and taken out here
 NOT_DRAWN = ["the roofed place outdoors with its fireplace, deck and stairs (`place` in the plan) is only an outline on the site plan: it needs a plan, sections, facades, a roof and foundations of its own, and the ground plans its digging",
              "the roofs are covered with black steel pans, which the facades, the roof plan and the details do not show",
+             "the drain from the annex starts at its toilet and hangs under the floor as far as the outer wall (`under_floor` in the plan), which the pipe sheets do not show",
              "the path from the yard behind down to the front door (`arrival` in the plan) is on no sheet: draw it on the ground plans and the site plan",
              "the path and the steps on the east side are in the plan but on no sheet: draw them on A-12, V-20, the ground plans and the facades, and take away the stone slope behind the yard",
              "the roof over the storage is a concrete slab in the plan, but joists, a girder and the steel beam SB1 on A-12, the sections, the details, the framing plan, the loads on the ground, the quantities and V-20"]

@@ -332,7 +332,7 @@ def openings_of(room):
     return [h for side, (outer, lo, hi) in sides.items() if outer for h in PLAN["openings"][side] if h["from"] >= lo - 0.01 and h["to"] <= hi + 0.01]
 
 
-STANDING = 43.0  # m2 of the annex with its covered porch and the boathouse, which both stay; off the model from the photos, not surveyed
+STANDING = 46.0  # m2 of the annex with its covered porch and the boathouse, which both stay; off the model from the photos, not surveyed
 
 
 def place_edges():
