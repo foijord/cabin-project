@@ -39,6 +39,7 @@ import plant  # noqa: E402
 args = argparse.ArgumentParser()
 args.add_argument("--job", required=True)
 args.add_argument("--out", required=True)
+args.add_argument("--piece", help="bake only this part of a group, for instance cabin-out when cabin-in is done")
 args.add_argument("--size", type=int, default=4096)
 args.add_argument("--samples", type=int, default=768)
 args.add_argument("--stage", choices=["new", "today", "dig"], default="new", help="which of the three scenes this is")
@@ -578,6 +579,8 @@ def bake_group(name):
     if rest:  # one shape instead of a thousand: the graphics card gets ready much sooner
         everything = [o for o in everything if o not in rest] + [join("the rest", rest)]
     for piece, size in sizes.items():
+        if args.piece and piece.name != args.piece:
+            continue
         for obj in everything:
             obj.hide_render = obj != piece
         colour = halved(pixels(paint(piece, "colour", size * 2, 6, {"COLOR"}))[..., :3]).astype("f2")  # painted twice as fine, or a joint between two boards comes out as a row of dots

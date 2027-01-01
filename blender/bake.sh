@@ -14,9 +14,9 @@ OUTDOORS="scenes lists new:ground today:ground dig:ground new:cover today:cover 
 ACROSS="new:far new:far-wide new:far-trees new:horizon"
 [ $# = 0 ] && set -- $OUTDOORS $ACROSS new:cabin new:rooms new:hems new:neighbour new:trees new:plants
 failed=0
-run() { # NAME LOG COMMAND...
+run() { # NAME LOG COMMAND...   the time is for a card that other programs use as well: then the cabin takes the better part of an hour
   local name=$1 log=$2; shift 2
-  if timeout 1500 "$@" > "$log" 2>&1; then echo "$(date +%T) $name"; else echo "$(date +%T) $name FAILED, see $log"; grep -aE "Error|line [0-9]+, in" "$log" | tail -4; failed=1; fi
+  if timeout 5400 "$@" > "$log" 2>&1; then echo "$(date +%T) $name"; else echo "$(date +%T) $name FAILED, see $log"; grep -aE "Error|line [0-9]+, in" "$log" | tail -4; failed=1; fi
 }
 scene() { run "scene $1" "$D/scene-$1.log" blender -b --python-exit-code 3 --python blender/build_scene.py -- --variant "$2" --when 2024-07-21T16:15 --view terrace --width 320 --samples 1 --out "$D/$1-VIEW.png" --save "$D/$1.blend"; }
 job() { run "$1 $2" "$D/raw-$1-$2.log" blender -b "$D/$1.blend" --python-exit-code 3 --python blender/web_model.py -- --stage "$1" --job "$2" --out "$D/raw"; }
