@@ -777,9 +777,11 @@ async function start() {
   let moved = performance.now();
   const before = new THREE.Matrix4();
   let awake = true;
+  let due = true; // something has changed that no picture shows yet: a slow machine draws it too before it rests
   /** Something changes: draw at full pace for a while, also if the page was at rest. */
   const stir = () => {
     moved = performance.now();
+    due = true;
     if (awake) return;
     awake = true;
     checked = last = moved;
@@ -812,15 +814,17 @@ async function start() {
     roomBefore = roomNow;
     const still = camera.matrixWorld.equals(before);
     if (!still) moved = now;
-    if (now - moved > 2500) {
+    if (now - moved > 2500 && !due) {
       if (!document.hasFocus()) {
-        // You are in another window: the sea stands still too, and the machine rests.
+        // You are in another window: the sea stands still too, and the machine rests. The loop is stopped after this picture and not in it: three.js
+        // asks for the next one when this is done, and would go on beside the loop that starts when you come back.
         awake = false;
-        renderer.setAnimationLoop(null);
+        setTimeout(() => awake || renderer.setAnimationLoop(null));
         return;
       }
       if (now - last < (now - moved > 40000 ? 140 : 45)) return;
     }
+    due = false;
     const busy = now - moved < 1000;
     before.copy(camera.matrixWorld);
     const seconds = Math.min(0.1, (now - last) / 1000);
