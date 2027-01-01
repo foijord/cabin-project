@@ -37,7 +37,7 @@ The shore between the terrace by the water and the lawn (`shore.npz`) was worked
 - The ground under the main cabin and the terrace. The scan from 2013 shows a garden there, from before the terrace was built. It is taken to slope up from the front edge to the cabin.
 - How deep the rock lies: see [The groundwork](#the-groundwork).
 - The seabed, the far shore and most of the trees.
-- The neighbour's cabin, which is a simplified stand-in.
+- Of the cabin next door the east side, the back and the upper part of the west wall, and the walls of the buildings behind it: see [The cabin next door](#the-cabin-next-door).
 
 ## Making the pictures again
 
@@ -50,6 +50,12 @@ blender -b --python-exit-code 3 --python blender/build_scene.py -- \
 ```
 
 `photo-0044` is the view from the water, `photo-0036` the one from the air and `terrace` the one from the lawn. `--variant cleared` leaves the main cabin out, and `--variant dig` shows the ground dug out for the new one. `--save` also writes the finished model as a Blender file.
+
+## The cabin next door
+
+`next_door.py` builds the cabin beside ours from the numbers in `next_door.json`: its roofs, the gable towards the sea, the terrace with its glass rails, the pergola, the stairs, the jetties and the rock in front of them. Two of the drone photos show it. Their cameras were solved again with points on both cabins, because a camera that fits ours was off by 5 to 13 cm over there. Edges of the finished model lie 2 or 3 cm from the same edges in the photos, and nine out of ten within 7 cm. Air photos from three years and the open surface model from 2026 put the cabin in the same place, to 10 cm.
+
+Boats, furniture and everything else that comes and goes is left out. The next buildings on the headland are only a roof and plain walls each, from the surface model and the air photos, good to 20 or 30 cm. The views `next-door`, from the water, and `next-door-air` show it from closer by.
 
 ## The new cabin
 
@@ -120,5 +126,6 @@ The trees are built from twig and bark pictures in a separate project. Without t
 
 - Terrain: © Kartverket. See [docs/PROVENANCE.md](../docs/PROVENANCE.md).
 - Sea level when the photos were taken, used for the heights: © Kartverket, [Se havnivå](https://www.kartverket.no/til-sjos/se-havniva).
-- Building outlines, used for the scale and the length of the annex: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+- Building outlines, used for the scale, the length of the annex and the buildings behind the cabin next door: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+- The surface model from 2026, used for the heights of those buildings: © Kartverket.
 - Tree colours: adapted from measurements by Hovi, Juola and Rautiainen, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), Mendeley Data [nvgjcn5nsx](https://doi.org/10.17632/nvgjcn5nsx.1), [pwfxgzz5fj](https://doi.org/10.17632/pwfxgzz5fj.2) and [bzwd9fx45s](https://doi.org/10.17632/bzwd9fx45s.1).
