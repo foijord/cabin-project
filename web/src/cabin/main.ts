@@ -259,7 +259,7 @@ async function start() {
   };
   /** Whether this is under, behind or on the roof of the place outdoors. */
   const atPlace = (p: THREE.Vector3) => {
-    const [x, t] = within(cabin, p);
+    const [x, t] = within(roofed, p);
     const [x0, t0, x1, t1] = roofed.roof;
     return stage === "new" && x > x0 && x < x1 && t > t0 && t < t1 && p.z > roofed.floor - 0.3;
   };
@@ -273,8 +273,8 @@ async function start() {
     if (inStore(p)) return storage.floor + 1.55;
     if (stage === "new" && p.z > cabin.deck + 0.3 && onDeck(p)) return cabin.deck + 1.62; // also by the railing and the chairs
     if (atPlace(p)) {
-      const [x, t] = within(cabin, p);
-      const behind = x < roofed.walls[0] || t > roofed.walls[3]; // there you stand on the hill, and never up on its roof or its table
+      const [x, t] = within(roofed, p);
+      const behind = x < roofed.walls[0] || t > roofed.walls[3] || t < roofed.walls[1]; // there you stand on the hill, and never up on its roof or its table
       return behind ? mover.ground(p.x, p.y) + 1.65 : roofed.floor + 1.62;
     }
     const from = p.clone().setZ(p.z + 0.2);
@@ -308,15 +308,14 @@ async function start() {
   // ---------- places to go ----------
   const at = (axes: Axes, from: number[], to: number[], view: number, foot = true): Stand => ({ eye: place(axes, from[0], from[1], from[2]), aim: place(axes, to[0], to[1], to[2]), wide: view, foot });
   const drop = cabin.deck - cabin.floor;
-  const up = model.place.floor - cabin.floor;
   const spots: Spot[] = [
     { id: "sea", name: "From the sea", stand: () => ({ eye: new THREE.Vector3(-14, 43, 9), aim: place(cabin, -2.4, 1, 0.6), wide: 62, foot: false }), upright: 50 },
     { id: "rooms", name: "Rooms from above", version: "rooms", stand: () => at(cabin, [0, 12.6, 23], [0, 6.3, 0], 60, false), upright: 33, whole: true },
     { id: "hems", name: "Hems from above", version: "hems", stand: () => at(cabin, [6.5, 14, 14], [0, 6.6, 1.5], 58, false), upright: 44, whole: true },
     { id: "lawn", name: "Lawn", stand: () => ({ eye: new THREE.Vector3(1.2, 20.5, 3.6), aim: new THREE.Vector3(-5.2, 5, 4.1), wide: 72, foot: false }) },
     { id: "deck", name: "Deck", stand: () => at(cabin, [1.0, -1.2, drop + 1.62], [-3.2, -20, -0.6], 84) },
-    { id: "place", name: "Outdoor place", stand: () => at(cabin, [-6.8, -5.25, up + 1.62], [-9.75, -1.75, up + 1.15], 84) },
-    { id: "fire", name: "By the fire", stand: () => at(cabin, [-10.5, -0.95, up + 1.45], [-7.4, -4.5, up + 0.85], 88) },
+    { id: "place", name: "Outdoor place", stand: () => at(roofed, [4.1, -2.9, 1.62], [-0.3, 0.4, 1.1], 84) },
+    { id: "fire", name: "By the fire", stand: () => at(roofed, [-0.8, 1.3, 1.45], [3.0, -1.4, 0.95], 88) },
     { id: "storage", name: "Storage doors", stand: () => at(storage, [8.6, -6.6, 1.7], [4.4, 0.3, 1.8], 81, false) },
     { id: "store-in", name: "In the storage", stand: () => at(storage, [1.5, 0.75, 1.55], [5.3, 4.3, 0.95], 98) },
     { id: "east", name: "East side", stand: () => at(cabin, [4.75, 4.9, 1.45], [4.4, -4.2, -1.7], 78) },
@@ -474,7 +473,7 @@ async function start() {
       const [x, t] = within(storage, camera.position);
       const [floor, tankRoom] = storage.areas;
       text = x > storage.tank[0] && t < storage.tank[1] ? `Tank room, ${tankRoom.toFixed(1)} m².` : `Storage, ${floor.toFixed(0)} m², ${storage.height.toFixed(2)} m high at the back and ${storage.head.toFixed(2)} m by the doors.`;
-    } else if (atPlace(camera.position) && camera.position.z < roofed.floor + roofed.high) text = `Roofed place outdoors, ${roofed.area.toFixed(0)} m². Open to the east, with glass towards the sea.`;
+    } else if (atPlace(camera.position) && camera.position.z < roofed.floor + roofed.high) text = `Roofed place outdoors, ${roofed.area.toFixed(0)} m². Open towards the sea, with a fireplace at one end and glass at the other.`;
     else if (stage === "new" && mover.walking && inside(deck, camera.position.x, camera.position.y) && camera.position.z > cabin.deck) text = `Deck, ${area(deck).toFixed(0)} m². The table stands where it stands today.`;
     facts.classList.toggle("here", text !== "");
     text ||= STAGES[stage].facts;

@@ -317,6 +317,12 @@ edge = (points["T2"] - points["T3"])[:2] / np.linalg.norm((points["T2"] - points
 sea = float((points["FNE"] - points["MN"])[:2] @ to_sea) - nc.WALL
 deck, floor, store = nc.levels(site["boards"])
 own = lambda x, y: (points["MN"][:2] + across * x + to_sea * y).tolist()  # a point given in the cabin's own axes
+def place_axes():
+    """The axes of the roofed place outdoors, as the page wants them."""
+    middle, u, v = (np.array(new_site.world(*new_site.place_at(*p))) for p in ((0, 0), (1, 0), (0, 1)))
+    return {"origin": middle.round(4).tolist(), "across": (u - middle).round(6).tolist(), "inland": (v - middle).round(6).tolist()}
+
+
 model = {
     "gain": {name: gain(name) for name in jobs},
     "sky": {name: value.round(5).tolist() for name, value in sky.items()},
@@ -331,8 +337,8 @@ model = {
     # the pipes and the tank, which the page can show through the ground
     "pipes": [{"kind": kind.split()[0], "thick": thick, "run": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for x, t, z in run]} for kind, thick, run in new_site.pipe_lines()],
     "tank": [[round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + z)] for z in (new_site.STORE + 0.02, new_site.STORE + nc.STORAGE["room"]["high"]) for x, t in ((new_site.TANK[0], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[1]), (new_site.TANK[2], new_site.TANK[3]), (new_site.TANK[0], new_site.TANK[3]))],
-    # the roofed place outdoors, in the cabin's axes: how far its roof reaches, its floor above the sea, and its size out to the posts
-    "place": {"roof": [round(float(v), 3) for v in np.array(new_site.PLACE_BOX) + np.array([-1, -1, 1, 1]) * [new_site.PLACE["over"][k] for k in ("west", "sea", "east", "hill")]], "walls": list(new_site.PLACE_BOX), "floor": round(new_site.FLOOR + new_site.UP, 3),
+    # the roofed place outdoors, in axes of its own: where its middle is, how far its roof reaches, its floor above the sea, and its size out to the posts
+    "place": {**place_axes(), "roof": [round(float(v), 3) for v in np.array(new_site.PLACE_BOX) + np.array([-1, -1, 1, 1]) * [new_site.PLACE["over"][k] for k in ("back", "glass", "open", "stone")]], "walls": list(new_site.PLACE_BOX), "floor": round(new_site.FLOOR + new_site.UP, 3),
               "high": round(new_site.PLACE_EAVE - 0.3, 2), "area": round((new_site.PLACE_BOX[2] - new_site.PLACE_BOX[0]) * (new_site.PLACE_BOX[3] - new_site.PLACE_BOX[1]), 1)},
     # where people stand today, above the sea
     "today": {"floor": site["floor"], "boards": site["boards"]},
@@ -342,7 +348,7 @@ model = {
 if "dig" in STAGES:
     # how much there is to dig, and the new cabin as a few lines in the air above the pit
     model["dig"] = {k: round(v, 1) for k, v in digging.amounts(trenches=False).items()} | {"soilDepth": digging.SOIL, "thickest": digging.THICKEST}
-    spots = {"storage": ("Storage and tank room", sum(new_site.STORAGE[::2]) / 2, sum(new_site.STORAGE[1::2]) / 2), "cabin": ("Cabin", 0, nc.LONG / 2 + 0.6), "place": ("Outdoor place", sum(new_site.PLACE_BOX[::2]) / 2, sum(new_site.PLACE_BOX[1::2]) / 2)}
+    spots = {"storage": ("Storage and tank room", sum(new_site.STORAGE[::2]) / 2, sum(new_site.STORAGE[1::2]) / 2), "cabin": ("Cabin", 0, nc.LONG / 2 + 0.6), "place": ("Outdoor place", *new_site.place_at(0, 0))}
     model["dig"]["parts"] = [{"name": spots[k][0], **{name: round(v, 1) for name, v in part.items()}, "at": [round(float(v), 2) for v in (*new_site.world(*spots[k][1:]), new_site.FLOOR + (new_site.UP if k == "place" else 0) + 1.1)]} for k, part in digging.shares().items()]
     at = lambda x, t, h: [round(float(v), 3) for v in (*new_site.world(x, t), new_site.FLOOR + h)]
     (x0, t0, x1, t1), eave, (a, b, c, d) = new_site.CABIN, nc.RIDGE - nc.SLOPE * nc.OUT, new_site.STORAGE
@@ -353,6 +359,7 @@ if "dig" in STAGES:
     ]
     (x0, t0, x1, t1), up, mid = new_site.PLACE_BOX, new_site.UP, sum(new_site.PLACE_BOX[::2]) / 2
     eave, top = up + new_site.PLACE_EAVE, up + new_site.PLACE_RIDGE
+    square, at = at, lambda u, v, h: square(*new_site.place_at(u, v), h)
     model["outline"] += [
         *[[at(x0, t0, h), at(x1, t0, h), at(x1, t1, h), at(x0, t1, h), at(x0, t0, h)] for h in (up, eave)], *[[at(x, t, up), at(x, t, eave)] for x in (x0, x1) for t in (t0, t1)],
         *[[at(x0, t, eave), at(mid, t, top), at(x1, t, eave)] for t in (t0, t1)], [at(mid, t0, top), at(mid, t1, top)],

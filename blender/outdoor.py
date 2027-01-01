@@ -1,6 +1,7 @@
-"""The roofed place outdoors by the annex: open to the east, glass towards the sea, and a stone wall with a fireplace at the other end. Its sizes are `place` in new_cabin.json, and new_site.py knows how high it lies.
+"""The roofed place outdoors, parallel to the annex: open along one side, towards the sea, with glass at one end and a stone wall with a fireplace at the other. Its sizes are `place` in
+new_cabin.json, and new_site.py knows where it stands and how high it lies.
 
-Axes as in new_cabin.json: x across (east is plus), t inland from the inside of the sea front. Heights here are above the floor of the place.
+Axes of its own, from its middle: x across, with the open side at the plus end, and t from the glass to the stone wall. Heights here are above its floor.
 """
 import math
 import random
@@ -77,7 +78,7 @@ class Outdoor(nc.Cabin):
         self.stones(X0, X1 - 0.02, -0.30, lining, INNER, T1)
         low = lambda x: lining(x) - 0.03
         self.prism("fire mortar", [(X0 + 0.03, -0.30), (X1 - 0.05, -0.30), (X1 - 0.05, low(X1 - 0.05)), (MID, low(MID)), (X0 + 0.03, low(X0 + 0.03))], INNER + 0.035, T1 - 0.035, "mortar")
-        # towards the sea: posts, a low sill and glass all the way up
+        # the end with the glass: posts, a low sill and glass all the way up
         for a, b in ((X0 + 0.02, X0 + 0.14), (X1 - 0.14, X1 - 0.02)):
             self.box("place post", a, T0 + 0.02, b, T0 + 0.14, -0.10, TOP, "black")
         self.box("place mullion", MID - 0.035, T0 + 0.04, MID + 0.035, T0 + 0.11, 0.08, TOP, "black")
@@ -88,18 +89,18 @@ class Outdoor(nc.Cabin):
             self.box("place pane", a, T0 + 0.072, b, T0 + 0.080, 0.08, CLEAR, "clear")
         crown = lambda x: lining(x) - 0.01
         self.f.panel("place gable glass", [self.at(x, T0 + 0.076, z) for x, z in ((X1 - 0.14, TOP), (X0 + 0.14, TOP), (X0 + 0.14, crown(X0 + 0.14)), (MID, crown(MID)), (X1 - 0.14, crown(X1 - 0.14)))], "clear")
-        # one beam over the whole opening, from the post by the sea into the stone wall
+        # one beam over the whole opening, from the post by the glass into the stone wall
         self.box("place beam", X1 - 0.13, T0 + 0.14, X1 - 0.03, INNER + 0.05, CLEAR, TOP, "black")
 
     def roof(self):
         out, top = PLACE["over"], self.floor + PLACE_RIDGE - (PANS + SHELL / 2) * TILT
         own = type(self.f)(self.f(MID, 0, 0), self.f.x)  # the same axes with the ridge at x = 0
-        left, right = -HALF - out["west"], HALF + out["east"]
+        left, right = -HALF - out["back"], HALF + out["open"]
         down = [(1, self.sea - T1 + 0.10, HALF + 0.03, self.floor), (-1, self.sea - T1 - 0.16, -HALF - 0.06, self.floor + PLACE["foot"])]
-        self.gable(own, "place", top, (self.sea - T1 - out["hill"], self.sea - T0 + out["sea"]), (left, top + left * SLOPE), (right, top - right * SLOPE), "black", "black", thick=SHELL, board=0.20, under="pine", steel=down)
+        self.gable(own, "place", top, (self.sea - T1 - out["stone"], self.sea - T0 + out["glass"]), (left, top + left * SLOPE), (right, top - right * SLOPE), "black", "black", thick=SHELL, board=0.20, under="pine", steel=down)
         self.box("place ridge beam", MID - 0.045, T0 + 0.13, MID + 0.045, INNER + 0.05, lining(MID) - 0.20, lining(MID) - 0.02, "wood")
-        count = round((T1 - T0 + out["sea"] + out["hill"] - 0.30) / 0.60)
-        first, last = T0 - out["sea"] + 0.16, T1 + out["hill"] - 0.16
+        count = round((T1 - T0 + out["glass"] + out["stone"] - 0.30) / 0.60)
+        first, last = T0 - out["glass"] + 0.16, T1 + out["stone"] - 0.16
         for k in range(count + 1):
             t = first + (last - first) * k / count
             if INNER - 0.03 < t < T1 + 0.03 or abs(t - T0 - 0.076) < 0.05:
