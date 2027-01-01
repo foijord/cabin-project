@@ -33,7 +33,7 @@ The shore between the terrace by the water and the lawn (`shore.npz`) was worked
 
 ## What is guessed
 
-- The annex's west end, how high the window over its toilet door goes, and if its other window frames were painted white too.
+- The annex's west end, and if its window frames towards the water were painted white too.
 - Most of the main cabin's front room, and the south and east side of the woodshed.
 - How high the yard lies in the last metre towards the walls, where the eaves hid it from above.
 - The ground under the main cabin and the terrace. The scan from 2013 shows a garden there, from before the terrace was built. It is taken to slope up from the front edge to the cabin.

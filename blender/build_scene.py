@@ -409,7 +409,7 @@ M = {
     "shingle": roofing("shingle", "#5f5a58", "#807a76", 0.30, 0.16),
     "white": Mat("white", "#e9e9e6", 0.45).mat,
     "black": Mat("black", "#17181a", 0.55).mat, "groove": Mat("groove", "#8d8c88", 0.8).mat,
-    "red trim": Mat("red trim", "#7e3a34", 0.5).mat,
+    "red trim": Mat("red trim", "#7e3a34", 0.5).mat, "red paint": Mat("red paint", "#733a34", 0.6).mat,
     "metal": Mat("metal", "#a9acae", 0.35).mat,
     "steel pans": Mat("steel pans", "#1d1f22", 0.36).mat, "steel trim": Mat("steel trim", "#1d1f22", 0.40).mat,
     "lid": Mat("lid", "#7f858c", 0.6).mat,
@@ -878,7 +878,7 @@ ANNEX_WALLS = (-1.96, 0.66, 1.96, 7.45)  # south, the front of the toilet room a
 
 def annex():
     """Red with white trim, as it was painted between July and October 2024. Under the overhang of the roof a room with the toilet takes the south half, and the porch the other. The west side is a
-    guess, and so is how high the window over the toilet door goes: the photo shows only its lower edge."""
+    guess."""
     f = ANNEX
     sign = 1 if f.local((-21.32, 14.36))[1] > 0 else -1
 
@@ -889,7 +889,7 @@ def annex():
     e, eave, ridge = f.local(P["ANE"])[0], P["ANE"][2], P["AEA"][2]
     gable(f, "annex", ridge, sorted((0, sign * 7.75)), (-e, eave), (e, eave), "shingle", "white", under="white boards")
     slope = (ridge - eave) / e
-    under = lambda x: ridge - slope * abs(x) - 0.10
+    under = lambda x: ridge - slope * abs(x) - 0.066  # the lining under the roof, without a slit: through one the bake can look into a closed room and paint its walls from inside
     for side in (-1, 1):
         f.beam("annex fascia", (side * (e - 0.03), 0, eave - 0.20), (side * (e - 0.03), sign * 7.75, eave - 0.20), 0.03, 0.17, "white")
     south, edge, north, back = ANNEX_WALLS
@@ -901,21 +901,21 @@ def annex():
         ring = [(x0, sign * d0, foot), (x1, sign * d1, foot), (x1, sign * d1, under(x1)), *([(0, sign * d0, under(0))] if x0 * x1 < 0 else []), (x0, sign * d0, under(x0))]
         f.panel("annex wall" if x0 == x1 else "annex gable", ring[::sign], "red boards")
     for x0, x1 in ((south - 0.015, south + 0.10), (room - 0.10, room + 0.015)):
-        box("annex corner", x0, edge - 0.015, x1, edge + 0.10, deck, under(max(abs(x0), abs(x1))) - 0.02, "red boards")
+        box("annex corner", x0, edge - 0.015, x1, edge + 0.10, deck, under(max(abs(x0), abs(x1))) - 0.02, "red paint")
     box("annex floor", south, front, north, back, foot - 0.02, foot + 0.02, "black")
     # the porch: two posts, and a rail of three boards with a cap towards the water and beside the toilet room, open towards the deck in between
     box("annex porch floor", room, edge, north, front, porch - 0.26, porch - 0.025, "red boards")
     box("annex porch boards", room, edge - 0.02, north, front, porch - 0.025, porch, "weathered")
     posts = (0.11, north - 0.06)
     for x in posts:
-        box("annex post", x - 0.05, 0.67, x + 0.05, 0.77, porch, under(x), "red boards")
-    box("annex post", north - 0.08, 1.47, north - 0.01, 1.54, porch, porch + 0.89, "red boards")
+        box("annex post", x - 0.05, 0.67, x + 0.05, 0.77, porch, under(x), "red paint")
+    box("annex post", north - 0.08, 1.47, north - 0.01, 1.54, porch, porch + 0.89, "red paint")
     for z in (0.16, 0.41, 0.66):
-        box("annex rail", north - 0.01, 0.67, north + 0.015, front, porch + z, porch + z + 0.14, "red boards")
-        box("annex rail", room, 0.645, posts[0] + 0.05, 0.67, porch + z, porch + z + 0.14, "red boards")
-    box("annex rail cap", north - 0.10, 0.77, north + 0.03, front, porch + 0.89, porch + 0.93, "red boards")
-    box("annex rail cap", room, 0.63, posts[0] - 0.05, 0.75, porch + 0.89, porch + 0.93, "red boards")
-    box("annex beam", room, edge, north + 0.18, 0.78, under(north) - 0.02, under(north) + 0.14, "red boards")
+        box("annex rail", north - 0.01, 0.67, north + 0.015, front, porch + z, porch + z + 0.14, "red paint")
+        box("annex rail", room, 0.645, posts[0] + 0.05, 0.67, porch + z, porch + z + 0.14, "red paint")
+    box("annex rail cap", north - 0.10, 0.77, north + 0.03, front, porch + 0.89, porch + 0.93, "red paint")
+    box("annex rail cap", room, 0.63, posts[0] - 0.05, 0.75, porch + 0.89, porch + 0.93, "red paint")
+    box("annex beam", room, edge, north + 0.18, 0.78, under(north) - 0.02, under(north) + 0.14, "red paint")
     # the toilet room: a white plank door on the deck, and a window over it under the slope of the roof
     flat = lambda name, ring, d0, d1, mat: f.upright(name, ring, *sorted((sign * d0, sign * d1)), mat)
     box("annex door trim", -1.55, edge - 0.03, -0.56, edge, deck + 0.01, deck + 2.08, "white")
@@ -929,6 +929,7 @@ def annex():
 
     planks(-1.43, -0.68, edge - 0.03, deck + 0.08, deck + 2.04, 7)
     box("annex handle", -0.86, edge - 0.09, -0.74, edge - 0.045, deck + 1.08, deck + 1.11, "metal")
+    box("annex handle", -0.775, edge - 0.055, -0.745, edge - 0.045, deck + 1.00, deck + 1.03, "metal")
     sill, x0, x1 = deck + 2.34, -1.56, -0.34
     for name, inside, out, mat in (("annex window trim", 0, 0.03, "white"), ("annex glass", 0.075, 0.036, "glass")):
         flat(name, [(x0 + inside, sill + inside), (x1 - inside, sill + inside), (x1 - inside, under(x1 - inside) - 0.04 - inside), (x0 + inside, under(x0 + inside) - 0.04 - inside)], edge - out, edge, mat)
