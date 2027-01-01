@@ -261,7 +261,8 @@ async function start() {
   const atPlace = (p: THREE.Vector3) => {
     const [x, t] = within(roofed, p);
     const [x0, t0, x1, t1] = roofed.roof;
-    return stage === "new" && x > x0 && x < x1 && t > t0 && t < t1 && p.z > roofed.floor - 0.3;
+    const more = 0.2; // the gutters reach a little further
+    return stage === "new" && x > x0 - more && x < x1 + more && t > t0 - more && t < t1 + more && p.z > roofed.floor - 0.3;
   };
   const onDeck = (p: THREE.Vector3) => [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]].some(([x, y]) => inside(deck, p.x + x, p.y + y));
   /** How high the eyes are above sea level for someone standing here. */
@@ -343,7 +344,7 @@ async function start() {
     { id: "today-back", name: "Behind", stage: "today", stand: () => at(old, [1.5, 22, 6.4], [0.3, 10, 0], 62, false) },
     { id: "today-above", name: "From above", stage: "today", stand: () => at(old, [3, 14, 22], [0, 4.6, 0], 60, false), upright: 44, whole: true },
     { ...sea, id: "groundwork", stage: "dig" },
-    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [12.5, -4.5, 19], [-2.9, 1.3, -0.6], 58, false), upright: 52, whole: true },
+    { id: "dig-above", name: "From above", stage: "dig", stand: () => at(cabin, [11.0, -5.6, 21], [-4.4, 0.5, -0.6], 58, false), upright: 52, whole: true },
     { ...lawn, id: "dig-lawn", stage: "dig" },
     { id: "dig-in", name: "In the pit", stage: "dig", stand: () => at(cabin, [2.5, -4.9, -0.88], [-3.2, 1.6, -0.9], 90) },
     { ...arrival, id: "dig-back", name: "Behind", stage: "dig" },

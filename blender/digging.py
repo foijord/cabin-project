@@ -129,7 +129,7 @@ def cut_out(keep, values):
 
 def blocks(step=0.2):
     """What goes out and what comes in, as closed bodies for the page: (points in metres east, north and above the sea with how thick it is there, triangles)."""
-    x, t = np.meshgrid(np.arange(-12.6, 10 + step / 2, step), np.arange(-11, nc.LONG + 6, step))
+    x, t = np.meshgrid(np.arange(-19.6, 10 + step / 2, step), np.arange(-11, nc.LONG + 6, step))
     old, low, new = today(x, t), pit(x, t, trenches=False), filled(x, t)
     hard = np.minimum(rock(x, t), old)
     out = {}

@@ -905,6 +905,7 @@ def annex():
     for x0, x1 in ((south - 0.015, south + 0.10), (room - 0.10, room + 0.015)):
         box("annex corner", x0, edge - 0.015, x1, edge + 0.10, deck, under(max(abs(x0), abs(x1))) - 0.02, "red paint")
     box("annex floor", south, front, north, back, foot - 0.02, foot + 0.02, "black")
+    box("annex floor", south, edge, room, front, foot - 0.02, foot + 0.02, "black")  # without one the bake gets out of the toilet room under its walls, and paints them from inside
     # the porch: two posts, and a rail of three boards with a cap towards the water and beside the toilet room, open towards the deck in between
     box("annex porch floor", room, edge, north, front, porch - 0.26, porch - 0.025, "red boards")
     box("annex porch boards", room, edge - 0.02, north, front, porch - 0.025, porch, "weathered")
