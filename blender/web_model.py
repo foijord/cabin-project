@@ -3,7 +3,8 @@
 blender -b SITE.blend --python-exit-code 3 --python blender/web_model.py -- --job cabin,site --out DIR
 
 SITE.blend comes from build_scene.py --variant new --save. Each job writes raw files into DIR; web_pack.py makes the
-files the page loads from them. Jobs: the names in GROUPS, and ground, above, cover, plants, trees and horizon. `stand` only writes
+files the page loads from them. Jobs: the names in GROUPS, and ground, above, cover, plants, trees and horizon, and for the land across the bay
+far, far-wide and far-trees, see far_model.py. `stand` only writes
 down again where the trees and bushes stand, and keeps the pictures of them that are in DIR.
 
 The page also shows the place as it is today, and dug out. Those two scenes come from --variant existing and --variant dig,
@@ -17,6 +18,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import bmesh
 import bpy
@@ -28,6 +30,8 @@ from mathutils.bvhtree import BVHTree
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import digging  # noqa: E402
+import far_model  # noqa: E402
+import forest  # noqa: E402
 import new_cabin  # noqa: E402
 import new_site  # noqa: E402
 import plant  # noqa: E402
@@ -53,8 +57,9 @@ for obj in scene.objects:
         parts.setdefault(name, []).append(obj)
 TREES = [o for o in scene.objects if o.type == "MESH" and o.name.split(".")[0] in ("pine", "coast pine", "birch", "bush")]
 GROUND = [scene.objects["near ground"], scene.objects["terrain"]]
-WATER, FAR = scene.objects["water"], scene.objects["far land"]
-SPECIAL = {*TREES, *GROUND, WATER, FAR}
+WATER = scene.objects["water"]
+FAR = [o for o in scene.objects if o.type == "MESH" and (o.name.startswith("far ") or o.name.split(".")[0] in forest.KINDS)]  # the land across the bay with its trees and houses: see far_model.py
+SPECIAL = {*TREES, *GROUND, WATER, *FAR}
 tagged = {o for objects in parts.values() for o in objects}
 others = [o for o in scene.objects if o.type == "MESH" and o not in SPECIAL and o not in tagged]
 NEXT_DOOR = [o for o in others if o.name.startswith("next door")]
@@ -714,10 +719,10 @@ def cover():
     tree.links.new(join_.outputs[0], glow.inputs["Color"])
     tree.links.new(glow.outputs[0], tree.nodes["Material Output"].inputs["Surface"])
     *window, _, _ = ABOVE["near"]
-    size, seen = look_down(window, 16), []
+    size, seen, hidden = look_down(window, 16), [], {*TREES, *FAR, WATER}
     for free in (False, True):
         for obj in scene.objects:
-            if obj in TREES or obj in (WATER, FAR):
+            if obj in hidden:
                 obj.hide_render = True
             elif obj.type == "MESH" and obj not in GROUND:
                 obj.visible_camera, obj.is_holdout = free, True
@@ -808,13 +813,8 @@ def stand_again():
     print(f"PIECE trees {len(rows)} trees, {len(old['stand'])} before, {time.time() - started:.0f} s")
 
 
-def trees():
-    """Every kind of tree from eight sides, and where the trees stand. Several processes can share this: each takes a picture nobody has begun."""
-    use_gpu(48)
-    stand, sorted_ = standing()
-    for obj in scene.objects:
-        if obj.type == "MESH":
-            obj.hide_render = True
+def floor_of_grass():
+    """What a tree stands on while its picture is taken: it is not in the picture, but it throws its light up under the crown."""
     floor = bpy.data.objects.new("floor", bpy.data.meshes.new("floor"))
     floor.data.from_pydata([(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)], [], [(0, 1, 2, 3)])
     grass = bpy.data.materials.new("grass")
@@ -823,6 +823,17 @@ def trees():
     floor.data.materials.append(grass)
     floor.visible_camera = False
     scene.collection.objects.link(floor)
+    return floor
+
+
+def trees():
+    """Every kind of tree from eight sides, and where the trees stand. Several processes can share this: each takes a picture nobody has begun."""
+    use_gpu(48)
+    stand, sorted_ = standing()
+    for obj in scene.objects:
+        if obj.type == "MESH":
+            obj.hide_render = True
+    floor_of_grass()
     camera = scene.camera
     camera.data.type, camera.data.clip_start, camera.data.clip_end = "ORTHO", 1, 400
     chosen, sizes = [], []
@@ -861,25 +872,7 @@ def trees():
     print(f"PIECE trees {len(stand)} trees, {time.time() - started:.0f} s")
 
 
-def horizon():
-    """The bay and the land across it, all the way round, and the clear sky behind them by itself, which web_pack.py turns into a formula."""
-    use_gpu(64)
-    keep = {WATER, FAR, *[o for o in TREES if math.hypot(*o.matrix_world.translation.xy) > 165]}
-    for obj in scene.objects:
-        if obj.type == "MESH":
-            obj.hide_render = obj not in keep
-    camera = scene.camera
-    camera.data.type, camera.data.clip_start, camera.data.clip_end = "PANO", 0.1, 9000
-    camera.data.panorama_type = "EQUIRECTANGULAR"
-    camera.location, camera.rotation_euler = (-2, 8, 6.5), (math.pi / 2, 0, 0)  # north in the middle
-    land = picture("horizon", 8192, 4096, 64, alpha=True)
-    for obj in keep:
-        obj.hide_render = True
-    sky = picture("sky", 512, 256, 1)[..., :3]
-    np.savez(OUT / "horizon.npz", land=land.astype("f2"), sky=sky.astype("f2"), sun=np.array(scene.objects["sun"].matrix_world.col[2][:3]))
-    print(f"PIECE horizon, {time.time() - started:.0f} s")
-
-
 for job in args.job.split(","):
-    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "list": write_list, "horizon": horizon, "cover": cover, "plants": plants}.get(job, lambda: bake_group(job))()
+    {"ground": ground, "above": above, "above-near": lambda: above(["near"]), "above-wide": lambda: above(["wide"]), "trees": trees, "stand": stand_again, "list": write_list, "cover": cover, "plants": plants,
+     **{name: lambda make=make: make(SimpleNamespace(**globals())) for name, make in (("far", far_model.far), ("far-wide", far_model.far_wide), ("far-trees", far_model.far_trees), ("horizon", far_model.horizon))}}.get(job, lambda: bake_group(job))()
 print(f"DONE {args.job} {time.time() - started:.0f} s")

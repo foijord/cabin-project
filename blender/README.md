@@ -38,7 +38,8 @@ The shore between the terrace by the water and the lawn (`shore.npz`) was worked
 - How high the yard lies in the last metre towards the walls, where the eaves hid it from above.
 - The ground under the main cabin and the terrace. The scan from 2013 shows a garden there, from before the terrace was built. It is taken to slope up from the front edge to the cabin.
 - How deep the rock lies: see [The groundwork](#the-groundwork).
-- The seabed, the far shore and most of the trees.
+- The seabed.
+- Across the bay: low growth, smaller trees at the edge of the woods, the kinds of the broadleaf trees, and the walls and windows of the houses, except for the yellow cabin. See [The land across the bay](#the-land-across-the-bay).
 - Of the cabin next door the east side, the back and the upper part of the west wall, and the walls of the buildings behind it: see [The cabin next door](#the-cabin-next-door).
 
 ## Making the pictures again
@@ -107,13 +108,39 @@ How thick the soil is makes little difference to how much goes out in all, but a
 
 ![The pit for the new cabin, from the lawn](renders/lawn-dig.jpg)
 
+## The land across the bay
+
+What can be seen from the plot stands where it really is: the ground, the rock along the shore, about 6,400 trees measured one by one, and 381 houses. Some 5,600 smaller trees and bushes are filled in where the surveys show closed woods or open ground at their edge. So the sea views are right from wherever you stand, and things shift against each other as they should when you walk about.
+
+- `surroundings.py` builds it from `surroundings.npz`, and `forest.py` puts up the trees. `surroundings_air.py` says how much the air lightens what is far off.
+- Two scripts make that file again. The first downloads about 1 GB of open map data into a folder outside the repository and works out which land can be seen; the second measures it.
+
+```sh
+uv run --no-project --with numpy --with scipy --with rasterio --with laspy --with pyproj python scripts/fetch_surroundings.py ~/bay
+uv run --no-project --with numpy --with scipy --with rasterio --with "laspy[lazrs]" --with pyproj --with pillow --with scikit-image \
+  python scripts/make_surroundings.py ~/bay land houses lie trees ring write
+```
+
+| What | From | How good |
+| --- | --- | --- |
+| Ground under the trees, and the shoreline | National ground model, 1 m | About 0.1 m in height |
+| Bare rock | Surface survey of spring 2026, 25 cm | The same, but steep faces are rounded: it is measured from above |
+| Trees | Tops and crowns in the same survey | The skyline lies 0.9 m higher than in a photo from July 2024 (the middle value; 90 % within 3.4 m), part of it growth since then |
+| Broadleaf trees | They were bare in 2026, so the heights of 2023 and 2013 count too | Their kinds are guessed |
+| Houses | Outlines from OpenStreetMap, roofs from the survey, or from that of 2023 for the yellow cabin | Ridges good to about 0.3 m |
+| Colours of ground, roofs and trees | The coloured point cloud of the same survey | `COLOURS = "by eye"` in `surroundings.py` does without them |
+
+The two islets in front of the plot follow the laser survey that the plot itself is made from, because it sees the ground under the bushes. The stones along the water, the shrubs and the pine at the left end are measured in the one photo that looks out over the bay. Straight across stands the yellow cabin from that photo, with its roofs from the surface of 2023. By 2026 a new house stood there, which the model leaves out.
+
+For the page, `far_model.py` makes all this small: fewer triangles where nobody sees it (`fewer.py`), one picture with the daylight in it, and the trees as flat pictures that turn towards you. Seen from the plot its ground lies within 0.05 degrees of the full model, about one point on the screen of a laptop (95 % of the places that lie open). `in_sight.py` works out what can show from the plot at all; the page draws the rest only when you leave it.
+
 ## Walking around in it
 
 `web/cabin.html` shows three stages in the browser, and you can switch between them from the same spot: the cabin as it is today, the groundwork, and the new cabin. You can circle around any point from near or far, walk through the rooms, look down into them with the roof off, or see the pipes through the ground. It is made for a touchpad and for a phone: drag to turn, pinch or scroll to zoom, and double-tap a point to circle around it. `Walk` puts you on your feet: W, A, S and D walk, the mouse looks around with no button held, as in a game, and a click takes you to the dot in the middle. Esc gives the pointer back, and zooming out takes you up again. While another window is in use the page draws nothing. The daylight is worked out in Blender and stored in the pictures, so a phone only has to show it.
 
 Pictures get coarse when you come close. There the page lays a finer grain over them, of wood, rock, crushed stone, grass or cloth (`grain.py`), and puts up tufts of grass, bilberry and heather round your feet (`plant.py`). They take their colour and their light from the ground they stand on, and grow only where the model has lawn or heath. A phone gets fewer of them, and a slow machine does without.
 
-The sky is not a picture but a formula, which `web_pack.py` fits to Blender's sky: a compressed picture of something that smooth gets streaks. The picture all the way round holds only the bay and the land in front of it.
+The sky is not a picture but a formula, which `web_pack.py` fits to Blender's sky: a compressed picture of something that smooth gets streaks. The land across the bay is made of shapes like everything else (`far_model.py`, `fewer.py` and `land.ts`): one picture holds the light on its shore and houses, two more show the rest from above, and the trees are flat pictures that turn towards you. A small picture all the way round is only there for what windows and railings mirror.
 
 ```sh
 blender/bake.sh ~/bake
@@ -126,7 +153,8 @@ The trees are built from twig and bark pictures in a separate project. Without t
 
 ## Credits
 
-- Terrain: © Kartverket. See [docs/PROVENANCE.md](../docs/PROVENANCE.md).
+- Terrain, and the heights and colours of the land across the bay: © Kartverket, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [docs/PROVENANCE.md](../docs/PROVENANCE.md).
+- Outlines of the houses and roads across the bay: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
 - Sea level when the photos were taken, used for the heights: © Kartverket, [Se havnivå](https://www.kartverket.no/til-sjos/se-havniva).
 - Building outlines, used for the scale, the length of the annex and the buildings behind the cabin next door: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
 - The surface model from 2026, used for the heights of those buildings: © Kartverket.

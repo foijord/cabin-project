@@ -32,6 +32,7 @@ import old_cabin  # noqa: E402
 import outdoor  # noqa: E402
 import new_site  # noqa: E402
 import plant  # noqa: E402
+import surroundings  # noqa: E402
 import trees  # noqa: E402
 
 args = argparse.ArgumentParser()
@@ -1293,12 +1294,13 @@ def build_terrain():
     height = np.where(sea, soften(height, 4), height)
     rows, cols = np.mgrid[0:H, 0:W]
     x, y = cols * CELL - OX, rows * CELL - OY
+    height, sea = surroundings.without_islets(height, sea, x, y)
     seen = np.load(HERE / "ground_cover.npy").astype("f4")
     seen = np.where(inside(x, y, YARD), seen, np.nan)
     slope = np.degrees(np.arctan(np.hypot(*np.gradient(height, CELL))))
     patch = 0.6 * value_noise(x, y, 7.0, 21) + 0.4 * value_noise(x, y, 2.6, 22)
     guess = np.clip((height + 1.3 * patch - 1.0) / 0.7, 0, 1) * np.clip((62 - slope) / 14, 0, 1) * np.clip((0.42 - patch) / 0.25, 0, 1)
-    green = soften(np.where(np.isfinite(seen), seen, guess), 1)
+    green = soften(np.where(np.isfinite(seen), seen, surroundings.growth(x, y, guess)), 1)
     yard = [(7.2, 7.5), (6.0, 14), (4.0, 20.5), (1.5, 23.6), (-6.5, 24.6), (-9.6, 20.2), (-12.0, 17.6), (-8.2, 12.6), (-3, 8), (3.5, -3.5), (5.5, -3)]
     lawn = inside(x, y, yard) * np.where(np.isfinite(seen), np.clip(seen * 1.6 - 0.2, 0, 1), (slope < 24) * 1.0)
     their_lawn = inside(x, y, [(20, 24), (34, 14), (40, -6), (22, -7), (22, 10)]) * (slope < 20) * (height > 1.2)
@@ -1596,65 +1598,28 @@ boulder(*site["jetty_rock"], 0.10, 1.62, (1.05, 0.95, 0.72), 0.4, 12, (0.66, 0.9
 boulder(*site["sea_rock"], -0.15, 1.45, (0.75, 1.25, 0.46), 0.15, 8, (0.74, 0.94), "bedrock", True)
 
 rng = np.random.default_rng(30)
-spots = [("coast pine" if x < -18 and y > 0 else "pine", x, y, height_at(x, y), 0.82 if y > 0 else 0.95, i) for i, (x, y) in enumerate(site["pines"]) if not in_the_way(x, y, 1.0)]
+pines = [("coast pine" if x < -18 and y > 0 else "pine", x, y, high, i) for i, (x, y, high) in enumerate(site["pines"])]  # their heights are from the survey of 2026
+spots = [(kind, x, y, height_at(x, y), high / trees.tall(kind, i % 6), i) for kind, x, y, high, i in pines if not in_the_way(x, y, 1.0)]
 spots += [(kind, x, y, height_at(x, y), scale, i) for i, (kind, x, y, scale) in enumerate(site["shrubs"]) if not in_the_way(x, y, 0.8)]  # some bushes stand where the storage goes
-placed, count = np.full((1600, 2), 1e6), len(site["pines"])
-placed[:count] = site["pines"]
-clear = site["open_ground"]
-houses = np.array([(b["x"] - OX, b["z"] - OY) for b in data["buildings"] if not b["onSubjectParcel"]])
-for number in range(14000):
-    x, y = rng.uniform(-124, 108), rng.uniform(-105, 124)
+measured, clear = np.array([q[:2] for q in site["pines"]] + [q[1:3] for q in site["shrubs"]]), site["open_ground"]  # inside this the photos show every tree there is
+for kind, x, y, high, number in surroundings.near_trees():  # the others stand where the survey of 2026 has them, in every stage at the same place
     z = height_at(x, y)
-    if z < 1.5 or any(inside(np.array(x), np.array(y), ring) for ring in clear) or np.hypot(houses[:, 0] - x, houses[:, 1] - y).min() < 7:
+    if z < 0.3 or any(inside(np.array(x), np.array(y), ring) for ring in clear) or np.hypot(*(measured - (x, y)).T).min() < 2.2:
         continue
     if NEAR[0] < x < NEAR[2] and NEAR[1] < y < NEAR[3] and fine["road"][int((y - NEAR[1]) * 4 / CELL), int((x - NEAR[0]) * 4 / CELL)] > 0:
         continue
-    kind = rng.choice(["pine", "birch", "bush"], p=[0.40, 0.34, 0.26])
-    if y > 45:  # the islets out in the bay have low trees
-        kind = rng.choice(["coast pine", "bush"], p=[0.4, 0.6])
-    if np.hypot(placed[:count, 0] - x, placed[:count, 1] - y).min() < (1.6 if kind == "bush" else 2.7):
-        continue
-    placed[count] = x, y
-    count += 1
-    size_ = rng.uniform(0.75, 1.15)
-    if not in_the_way(x, y, 1.5):  # the others keep their places, so that the forest is the same before and after
-        spots.append((str(kind), x, y, z, size_, number))
-    if count > 1450:
-        break
+    if not in_the_way(x, y, 1.5):
+        spots.append((kind, x, y, z, high / trees.tall(kind, number % 6), number))
 
+surroundings.build(scene, Mat, gneiss, srgb, boulder, value_noise)
 
-def far_ground(bearing, inland):
-    """The land across the bay: 200 m off to the north by the photos, a stand-in everywhere else."""
-    first = np.interp(np.degrees(bearing), (-180, -130, -100, -70, -25, -10, 35, 70, 100, 130, 180), (165, 165, 260, 250, 233, 217, 207, 215, 260, 165, 165))
-    x, y = np.sin(bearing) * (first + inland), np.cos(bearing) * (first + inland)
-    hill = 25 + 11 * value_noise(x, y, 95, 31)
-    s = np.clip((inland + 4) / 120, 0, 1)
-    return x, y, -1.5 + hill * s * s * (3 - 2 * s) + 3.2 * np.clip(inland / 5, 0, 1) + 2.0 * np.clip(inland / 15, 0, 1) * value_noise(x, y, 13, 33)
-
-
-bearing, inland = np.meshgrid(np.linspace(-math.pi, math.pi, 361), np.array([-3, 0, 2, 5, 9, 15, 25, 40, 60, 85, 115, 150, 200, 260.0]), indexing="ij")
-fx, fy, fz = far_ground(bearing, inland)
-land = Mat("far land", rough=1.0)
-split = land.tree.nodes.new("ShaderNodeSeparateXYZ")
-land.link(land.tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"], split.inputs[0])
-land.color(land.mix(land.fade(split.outputs["Z"], 1.2, 2.6), land.ramp(land.noise(0.5, 8, 0.7), (0.3, "#4f4b45"), (0.7, "#8f8a80")), land.ramp(land.noise(0.3, 6, 0.7), (0.3, "#3c4a26"), (0.7, "#6d7440"))))
-n, k = bearing.shape
-add_mesh("far land", np.stack([fx, fy, fz], -1).reshape(-1, 3), [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(n - 1) for j in range(k - 1)], land.mat)
-for number in range(6400):
-    way = rng.uniform(-1.25, 1.25) if number < 4900 else rng.uniform(1.25, 2 * math.pi - 1.25)
-    x, y, z = far_ground(np.array((way + math.pi) % (2 * math.pi) - math.pi), 3.5 + 150 * rng.uniform() ** 1.4)
-    spots.append(("pine" if rng.uniform() < 0.6 else "birch", float(x), float(y), float(z), rng.uniform(0.85, 1.35), number))
-
+rng = np.random.default_rng(33)
 if NEW:
     spots += yard_stones()
-for number in range(1500):  # low growth along the edge of the wood, which hides the trunks
-    way = rng.uniform(-1.25, 1.25)
-    x, y, z = far_ground(np.array((way + math.pi) % (2 * math.pi) - math.pi), 2.5 + 9 * rng.uniform() ** 1.3)
-    spots.append(("bush", float(x), float(y), float(z), rng.uniform(1.6, 3.2), number))
 built = time.time()
 print("trees", trees.plant(scene, spots), f"site {built - started:.1f} s, trees {time.time() - built:.1f} s")
 
-size = 3000
+size = 20000
 add_mesh("water", [(x, y, z) for z in (-60, 0) for x, y in ((-size, -size), (size, -size), (size, size), (-size, size))],
          [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], water())
 
@@ -1683,7 +1648,7 @@ world.node_tree.links.new(sky.outputs[0], world.node_tree.nodes["Background"].in
 world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.30
 
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-camera.data.clip_end = 6000
+camera.data.clip_end = 30000
 scene.collection.objects.link(camera)
 scene.camera = camera
 

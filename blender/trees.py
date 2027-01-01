@@ -232,6 +232,14 @@ def birch(seed, cards, materials):
     return build.finish(f"birch{seed}", materials)
 
 
+def tall(kind, seed):
+    """How high one of these trees is before it is scaled."""
+    if kind == "bush":
+        return 1.9
+    low, high, first = {"pine": (9.5, 14, 0), "coast pine": (5.5, 7.8, 50), "birch": (7, 11, 0)}[kind]
+    return float(np.random.default_rng(seed + first).uniform(low, high))
+
+
 def plant(scene, spots):
     """spots: (kind, x, y, z, scale, seed)."""
     if not ASSETS.exists():

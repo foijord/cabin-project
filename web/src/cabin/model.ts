@@ -53,6 +53,10 @@ export interface Model {
   dig?: { rock: number; soil: number; fill: number; deepest: number; area: number; loads: number; soilDepth: number; thickest: number; parts: { name: string; rock: number; soil: number; fill: number; deepest: number; at: number[] }[] };
   /** The new cabin as a few lines. */
   outline?: number[][][];
+  /** Lists of numbers that are not shapes, in the same file: where each begins, its rows and columns, and how many bytes a number has. */
+  tables: Record<string, { at: number; rows: number; columns: number; bytes: number }>;
+  /** The land across the bay: its trees, the ground that its two pictures from above cover, and what the air does to the light per metre. See land.ts. */
+  far?: { shown: number[]; trees: { turns: number; kinds: [number, number, number, number][]; near: number; low: number[]; step: number[] }; square: number[]; round: number[]; air: number[]; airlight: number[] };
 }
 
 const folder = new URL("cabin/", document.baseURI);
@@ -104,7 +108,14 @@ export class Store {
     this.model = await (await this.ask("model.json", "no-cache")).json(); // always asked for again, so that it names the files of the newest version
     const size = (name: string) => this.model.files[name][1];
     this.want = [...first.map((n) => `${n}.webp`), "shapes.bin"].reduce((sum, name) => sum + size(name), 0);
-    this.shapes.set("", this.unpack(await this.bytes("shapes.bin"), this.model.shapes));
+    const data = this.unpack(await this.bytes("shapes.bin"), this.model.shapes);
+    for (const t of Object.values(this.model.tables)) unfold(data, t.at, t.rows, t.columns, t.bytes);
+    this.shapes.set("", data);
+  }
+
+  table(name: string): Uint8Array | Uint16Array {
+    const { at, rows, columns, bytes } = this.model.tables[name];
+    return new (bytes === 2 ? Uint16Array : Uint8Array)(this.shapes.get("")!, at, rows * columns);
   }
 
   /** The shapes of one more stage. */

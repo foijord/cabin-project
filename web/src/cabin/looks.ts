@@ -46,7 +46,7 @@ vec4 give(vec3 c, float a) {
 const SHOW = SCREEN + "uniform float gain;";
 
 /** The finest detail of a surface, laid over its picture where you are so close that the picture gets coarse. It says how much lighter or darker a spot is than what is round it, so from further away it is 1. */
-const GRAIN = /* glsl */ `
+export const GRAIN = /* glsl */ `
 uniform highp sampler2DArray grains;
 const float SQUARE[6] = float[6](0.9, 1.1, 0.75, 0.8, 0.55, 0.30); // metres that a layer covers: lawn, heath, crushed stone, rock, wood, cloth. The same list as in grain.py
 float grainAt(int layer, vec2 p, vec2 px, vec2 py, float much) {
@@ -103,8 +103,8 @@ vec3 steel(vec3 c, vec3 p) {
 }`;
 
 /** The surface of the sea: ripples, the shore and sky mirrored in them, and what lies below seen through it. */
-const SEA = /* glsl */ `
-uniform sampler2D reflection; uniform mat4 project; uniform float time;
+export const SEA = /* glsl */ `
+uniform sampler2D reflection, depths; uniform mat4 project; uniform float time; uniform vec2 lens; // the nearest and the furthest that is drawn
 float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -129,15 +129,21 @@ vec3 drowned(vec3 c, vec3 at) {
   float up = normalize(cameraPosition - at).z;
   return c * exp(at.z * (1.25 + 1.0 / sqrt(1.0 - (1.0 - up * up) / 1.777)) * vec3(0.46, 0.276, 0.244)) + vec3(0.002, 0.010, 0.009) * (1.0 - exp(at.z * 0.5));
 }
+/** How far what is mirrored in a spot lies behind it, as a share of the whole way to the eye: 0 where the water meets the shore, 1 for the sky. A wave moves the mirrored picture by that much less. */
+float behind(vec4 q) {
+  float z = texture2D(depths, clamp(q.xy / q.w, 0.002, 0.998)).r;
+  return z >= 1.0 ? 1.0 : clamp(1.0 - q.w * (lens.y - z * (lens.y - lens.x)) / (lens.x * lens.y), 0.0, 1.0);
+}
 vec3 mirrored(vec3 below, vec3 p, vec2 tilt) {
   vec3 v = normalize(cameraPosition - p), n = normalize(vec3(-tilt, 1.0));
   float shine = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec4 q = project * vec4(p, 1.0);
-  vec2 on = q.xy / q.w - tilt * vec2(0.5, 1.0);
-  float blur = 0.004 + 0.030 * (1.0 - dot(apart(p), vec3(0.45, 0.35, 0.2))), row = noise(p.xy * 0.35 + time * 0.05) - 0.5;
+  float much = behind(q);
+  vec2 on = q.xy / q.w - tilt * vec2(0.5, 1.0) * much;
+  float blur = (0.004 + 0.030 * (1.0 - dot(apart(p), vec3(0.45, 0.35, 0.2)))) * much, row = noise(p.xy * 0.35 + time * 0.05) - 0.5;
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 5; i++) sum += lightIn(texture2D(reflection, clamp(on + vec2(0.0, (float(i) - 2.0 + row) * blur), 0.002, 0.998)).rgb, 2.0);
-  return mix(below, sum / 5.0, shine);
+  for (int i = 0; i < 5; i++) sum += lightIn(texture2D(reflection, clamp(on - vec2(0.0, max(float(i) + row, 0.0) * blur), 0.002, 0.998)).rgb, 2.0);
+  return mix(below, sum / 5.0, shine); // the waves that show from far off are those that lean towards you: they mirror what is higher up, never what is under the horizon
 }`;
 
 /** For leaves and blades of grass, whose edges cover only a part of a pixel. How much they cover must not be left in the picture itself, or the page behind it shines through there. */
@@ -150,7 +156,7 @@ export const CUT_OUT: Partial<THREE.ShaderMaterialParameters> = {
   blendDstAlpha: THREE.OneFactor,
 };
 
-const PLACE = /* glsl */ `
+export const PLACE = /* glsl */ `
 varying vec3 at;
 void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
@@ -167,11 +173,15 @@ export interface Shared {
   ridge: { value: THREE.Vector3 };
   /** What the sea mirrors, and how to find a spot in that picture. */
   reflection: { value: THREE.Texture };
+  /** How far off everything in that picture is, and the nearest and the furthest that it can hold. */
+  depths: { value: THREE.Texture };
+  lens: { value: THREE.Vector2 };
   project: { value: THREE.Matrix4 };
+  time: { value: number };
 }
-const sea = (shared: Shared) => ({ reflection: shared.reflection, project: shared.project, time: eye.time });
+export const sea = (shared: Shared) => ({ reflection: shared.reflection, depths: shared.depths, lens: shared.lens, project: shared.project, time: shared.time });
 
-function material(shared: Shared, brightness: Brightness, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string, more: Partial<THREE.ShaderMaterialParameters> = {}) {
+export function material(shared: Shared, brightness: Brightness, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string, more: Partial<THREE.ShaderMaterialParameters> = {}) {
   return new THREE.ShaderMaterial({
     uniforms: { brightness: eye[brightness], gain: { value: 1 }, skyGain: { value: shared.gain.horizon }, clear: shared.clear, sun: shared.sun, mirror: eye.mirror, ...uniforms },
     vertexShader,
@@ -285,23 +295,13 @@ export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[]
     }`);
 }
 
-/** The sky, the bay and the far shore, as one picture all the way round. */
+/** The clear sky. */
 export function heaven(shared: Shared) {
-  return material(shared, "outside", { sky: { value: shared.sky } }, /* glsl */ `
+  return material(shared, "outside", {}, /* glsl */ `
     varying vec3 way;
-    void main() { way = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`, SKY + /* glsl */ `
+    void main() { way = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`, CLEAR + /* glsl */ `
     varying vec3 way;
-    void main() { gl_FragColor = give(skyIn(normalize(way)), 1.0); }`, { depthWrite: false, depthTest: false });
-}
-
-/** The open sea, where the bottom is too deep to be seen. It is drawn first, and everything else on top of it. */
-export function water(shared: Shared) {
-  return material(shared, "outside", { sky: { value: shared.sky }, ...sea(shared) }, PLACE, SKY + SEA + /* glsl */ `
-    varying vec3 at;
-    void main() {
-      vec3 c = mirrored(vec3(0.002, 0.010, 0.009), at, ripples(at));
-      gl_FragColor = give(mix(c, skyIn(normalize(at - cameraPosition)), smoothstep(120.0, 210.0, length(at.xy))), 1.0);
-    }`, { depthWrite: false, depthTest: false });
+    void main() { vec3 d = normalize(way); gl_FragColor = give(clearSky(d, sqrt(max(asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, 0.0))), 1.0); }`, { depthWrite: false, depthTest: false });
 }
 
 const PANE = /* glsl */ `

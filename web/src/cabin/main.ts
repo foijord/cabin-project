@@ -1,7 +1,8 @@
 /** The cabin as it is today, the groundwork and the new cabin, as a model to walk around in. */
 import * as THREE from "three";
 import { COLORS, digging, share, STEPS, told, type Step } from "./digging";
-import { clearGlass, darkGlass, eye, ground, heaven, lookingGlass, painted, trees, water, type Brightness, type Shared } from "./looks";
+import { clearGlass, darkGlass, eye, ground, heaven, lookingGlass, painted, trees, type Brightness, type Shared } from "./looks";
+import { farLand, PICTURES } from "./land";
 import { area, inside, place, Solid, Store, within, type Axes } from "./model";
 import { Mover, type Stand } from "./mover";
 import { pipes } from "./pipes";
@@ -51,12 +52,12 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   let ratio = Math.min(devicePixelRatio, 2);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.06, 900);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.06, 40000);
   const mover = new Mover(camera, canvas);
   const store = new Store((share) => {
     $("bar").style.width = `${Math.round(share * 100)}%`;
   });
-  const pictures = ["horizon", "above-wide", "above-near", "cabin-out", "cabin-in", "yard-out", "yard-in", "place", "site", "neighbour", "trees"];
+  const pictures = ["horizon", "above-wide", "above-near", "cabin-out", "cabin-in", "yard-out", "yard-in", "place", "site", "neighbour", "trees", ...PICTURES];
   await store.open(pictures.map((name) => `${name}-small`));
   const { model } = store;
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -67,11 +68,12 @@ async function start() {
   for (const texture of [sky]) texture.wrapS = THREE.RepeatWrapping;
   const nothing = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   nothing.needsUpdate = true;
-  const reflection = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true });
+  const depths = new THREE.DepthTexture(16, 16, THREE.UnsignedIntType);
+  const reflection = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true, depthTexture: depths });
   const plain = new THREE.DataArrayTexture(new Uint8Array(6).fill(128), 1, 1, 6); // until the grain is there: no lighter and no darker
   plain.format = THREE.RedFormat;
   plain.needsUpdate = true;
-  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, ridge: { value: new THREE.Vector3(...model.cabin.inland, model.cabin.slope) }, reflection: { value: nothing }, project: { value: new THREE.Matrix4() } };
+  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, ridge: { value: new THREE.Vector3(...model.cabin.inland, model.cabin.slope) }, reflection: { value: nothing }, depths: { value: nothing }, lens: { value: new THREE.Vector2(camera.near, camera.far) }, project: { value: new THREE.Matrix4() }, time: eye.time };
   const uses = new Map<string, THREE.IUniform[]>(); // where each picture is shown, to put a sharper one in its place
   const groups: Record<Version, THREE.Group> = { whole: new THREE.Group(), hems: new THREE.Group(), rooms: new THREE.Group() };
   const fresh = new THREE.Group(); // what there is only with the new cabin
@@ -142,7 +144,7 @@ async function start() {
     seer.position.copy(place(model.cabin, inBath[0], inBath[1], inBath[2]));
     const shown = [groups.whole.visible, fresh.visible];
     groups.whole.visible = fresh.visible = true;
-    shared.reflection.value = nothing; // it cannot be read while it is being drawn
+    shared.reflection.value = shared.depths.value = nothing; // they cannot be read while they are being drawn
     const air = eye.openAir.value;
     eye.mirror.value = 1;
     eye.openAir.value = 0; // the glass of the shower mirrors the room, not the sky
@@ -186,10 +188,12 @@ async function start() {
   wood.renderOrder = 5;
   scene.add(wood);
 
-  const bay = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), water(shared));
-  bay.renderOrder = -1;
-  scene.add(bay);
-  uses.set("horizon", [dome, bay].map((mesh) => mesh.material.uniforms.sky).concat([panes, dark].map((material) => material.uniforms.sky)));
+  // ---------- the land across the bay, and the sea ----------
+  const far = farLand(store, shared, maps, phone);
+  const bay = far.sea;
+  scene.add(bay, far.group);
+  for (const [name, where] of far.uses) uses.set(name, where);
+  uses.set("horizon", [panes, dark].map((material) => material.uniforms.sky)); // only mirrored in glass
 
   // ---------- floors and walls to walk between ----------
   const { cabin, storage, deck, place: roofed } = model;
@@ -204,7 +208,9 @@ async function start() {
     const hit = what.hit(p, down, far);
     return hit ? p.z - hit.far : -Infinity;
   };
-  mover.ground = (x, y) => Math.max(0, below(here().earth, new THREE.Vector3(x, y, 60), 60)); // or the sea. A roof or a deck does not lift you
+  const [west, south, east, north] = model.above.wide;
+  const ours = (x: number, y: number) => x > west && x < east && y > south && y < north;
+  mover.ground = (x, y) => Math.max(0, ours(x, y) ? below(here().earth, new THREE.Vector3(x, y, 60), 60) : far.height(x, y)); // or the sea. A roof or a deck does not lift you
   mover.sight = (eye, aim) => {
     let high = -Infinity;
     for (let s = 0.24; s < 1; s += 0.02) high = Math.max(high, (mover.ground(aim.x + (eye.x - aim.x) * s, aim.y + (eye.y - aim.y) * s) - aim.z) / s);
@@ -217,7 +223,7 @@ async function start() {
     ray.far = 300;
     const house = stage === "new" ? groups[version].children.filter((o) => o instanceof THREE.Mesh && !o.name.includes("-clear")) : [];
     const { ground, things } = here();
-    const hit: THREE.Intersection | undefined = ray.intersectObjects([...ground, ...things, ...always, solid.neighbour, ...house], false)[0];
+    const hit: THREE.Intersection | undefined = ray.intersectObjects([...ground, ...things, ...always, solid.neighbour, ...house, ...far.ground], false)[0];
     const { origin, direction } = ray.ray;
     const sea = origin.z > 0 && direction.z < 0 ? -origin.z / direction.z : Infinity;
     if (sea < Math.min(hit?.distance ?? Infinity, 150)) return { point: ray.ray.at(sea, new THREE.Vector3()), far: sea, hit: null };
@@ -829,6 +835,7 @@ async function start() {
     eye.time.value = now / 1000;
 
     sortTrees();
+    far.sort(camera, canvas.clientHeight);
     if (indoors && !mirrorDone) reflect_();
     if (grown) {
       const here_ = lands.get(stage)!;
@@ -850,13 +857,14 @@ async function start() {
       virtual.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       virtual.updateMatrixWorld();
       shared.project.value.copy(bias).multiply(virtual.projectionMatrix).multiply(virtual.matrixWorldInverse);
-      shared.reflection.value = nothing; // it cannot be read while it is being drawn
+      shared.reflection.value = shared.depths.value = nothing; // they cannot be read while they are being drawn
       eye.mirror.value = 1;
       bay.visible = false;
       renderer.setRenderTarget(reflection);
       renderer.render(scene, virtual);
       renderer.setRenderTarget(null);
       shared.reflection.value = reflection.texture;
+      shared.depths.value = depths;
       eye.mirror.value = 0;
       bay.visible = true;
     }
@@ -932,7 +940,7 @@ async function start() {
   };
   if (fine) await sharpen(["cabin-out", "yard-out", "above-near"]);
   if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without
-  if (fine) await sharpen(["cabin-in", "place", "site", "yard-in", "trees", "neighbour", "above-wide", "horizon"]);
+  if (fine) await sharpen(["cabin-in", "place", "site", "yard-in", "trees", "neighbour", "above-wide", ...PICTURES, "horizon"]);
   document.documentElement.dataset.ready = fine ? "2" : "1";
   // Then the other stages, so that you can go back and forth between them without waiting.
   const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};

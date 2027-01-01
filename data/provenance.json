@@ -219,5 +219,67 @@
     "The point-height API https://ws.geonorge.no/hoyde/v1/punkt returned HTTP 403 from this environment.",
     "No Google or other commercial satellite imagery.",
     "No zoning or regulation map. An earlier plan interpretation was not verified and is not used."
-  ]
+  ],
+  "surroundings": {
+    "what": "The land, trees and houses round the bay in blender/surroundings.npz, made by scripts/make_surroundings.py.",
+    "retrieved": "2027-01-01",
+    "surface2026": {
+      "project": "Bilde Agder del3 2026",
+      "lasProjectId": 6641,
+      "service": "https://hoydedata.no/arcgis/rest/services/DOM/ImageServer/exportImage",
+      "mosaicFilter": "LAS_PROJECT_ID=6641 AND CATEGORY=1",
+      "nativeCellSizeM": 0.25,
+      "pointCloud": "https://hoydedata.no/Potree_vol33/6641/e00ce522-c071-42ee-952e-f30d98ec3d12/cloud.js",
+      "used": "Heights of bare rock, trees and roofs, and the colours of ground, roofs and trees.",
+      "projectRecord": "https://hoydedata.no/LaserServices/REST/ProjectMetadata.ashx?request=%7BProjects%3A%27Bilde%20Agder%20del3%202026%27%2CReturnMetadata%3Atrue%7D",
+      "projectRecordSays": "TILGANG 1 (2 would mean closed), published 2026-11-14, commissioner Kartverket, flown by Field Geospatial AS. Point cloud made by matching air photos of the Geovekst survey. The raster catalogue has TILGANG 1 too. Both the surface and the point cloud are served without a login.",
+      "licence": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "licenceFrom": [
+        {
+          "url": "https://test.hoydedata.no/LaserInnsyn2/help_no/topics/idh-topic230.htm",
+          "says": "Alle data som du får tilgang til å laste ned uten å være pålogget med BAAT bruker er gratis og har samme vilkår som andre gratisdata fra Kartverket."
+        },
+        {
+          "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk",
+          "says": "Kartverkets gratisprodukt er lisensierte etter Creative Commons Navngivelse 4.0 international (CC BY 4.0)."
+        }
+      ],
+      "switch": "COLOURS = \"by eye\" in blender/surroundings.py leaves the measured colours out."
+    },
+    "surface2023": {
+      "project": "Bilde Lindesnes-Kristiansand 2023",
+      "lasProjectId": 6115,
+      "service": "https://hoydedata.no/arcgis/rest/services/DOM/ImageServer/exportImage",
+      "used": "How high broadleaf trees are, which had no leaves when the 2026 photos were taken; the roofs of the yellow cabin across the bay, and the trees round it, since a new house stands there in 2026. Its point cloud asks for a login and was not used.",
+      "licence": "CC BY 4.0",
+      "attribution": "© Kartverket"
+    },
+    "surface2013": {
+      "project": "Søgne 2013",
+      "lasProjectId": 30,
+      "used": "Only to measure how high broadleaf trees are. No part of this grid is in the file.",
+      "attribution": "© Kartverket"
+    },
+    "ground": {
+      "service": "https://hoydedata.no/arcgis/rest/services/NHM_DTM_25832/ImageServer/exportImage",
+      "cellSizeM": 1,
+      "used": "The ground under trees and the shoreline. The national surface model (NHM_DOM_25832, 10 m and 50 m) gives the land further off.",
+      "licence": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "catalogue": "https://kartkatalog.geonorge.no/metadata/05821c51-2f5b-411f-9098-924d13dbea9a"
+    },
+    "outlines": {
+      "service": "https://overpass-api.de/api/interpreter",
+      "used": "Outlines of buildings, and roads. Roof shapes and heights are measured in the surface of 2026; walls and windows are guessed.",
+      "licence": "ODbL",
+      "attribution": "© OpenStreetMap contributors"
+    },
+    "notUsed": [
+      "Kristiansand 2020, project 4217, which is closed.",
+      "Depth data: what is finer than 50 m is classified along the coast. The seabed out here is made up.",
+      "No photograph, and no part of one, is in the file."
+    ],
+    "measuredInPhotos": "The stones and shrubs of the islet, its left pine, and the walls and windows of the yellow cabin stand as numbers in blender/surroundings.py. They are measured in one of the owner's drone photos from July 2024, which are not in the repository."
+  }
 }

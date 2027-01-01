@@ -98,6 +98,28 @@ No roof height, storey count, or footprint is in this open extract. The posts an
 
 Photo models added on 8 November 2026 sit on this same DTM. They use OpenStreetMap outlines tagged with the three on-parcel building numbers. Wall and roof metres are estimates, written in `web/src/photo-buildings.json` and explained in [BUILDINGS.md](BUILDINGS.md). The DTM grid was not replaced. Official footprints were not added. The two outbuildings stay status GR in the register; the models do not change that.
 
+## The land across the bay
+
+Fetched on 1 January 2027 by `scripts/fetch_surroundings.py`, and measured by `scripts/make_surroundings.py`, which writes `blender/surroundings.npz`. The requests carry no name. The raw files are not in the repository.
+
+| What | Source | Licence |
+| --- | --- | --- |
+| Surface at 25 cm, and a coloured point cloud | [Høydedata](https://hoydedata.no/LaserInnsyn2/), project “Bilde Agder del3 2026” (6641), made by matching air photos | CC BY 4.0, © Kartverket |
+| Surface at 25 cm | Høydedata, project “Bilde Lindesnes-Kristiansand 2023” (6115): heights of broadleaf trees, the roofs of the yellow cabin across the bay and the trees round it | CC BY 4.0, © Kartverket |
+| Surface at 50 cm | Høydedata, project “Søgne 2013” (30). Only tree heights were measured in it; no part of the grid is in the file | See the access labels above |
+| Ground at 1 m, surface at 10 m and 50 m | [National height model](https://kartkatalog.geonorge.no/metadata/05821c51-2f5b-411f-9098-924d13dbea9a) | CC BY 4.0, © Kartverket |
+| Outlines of houses, roads | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL, © OpenStreetMap contributors |
+
+Why project 6641 counts as open, checked on 1 January 2027 without logging in:
+
+- Its [own record](https://hoydedata.no/LaserServices/REST/ProjectMetadata.ashx?request=%7BProjects%3A%27Bilde%20Agder%20del3%202026%27%2CReturnMetadata%3Atrue%7D) has `TILGANG` `"1"`, where `"2"` would mean closed. The raster catalogue has the same.
+- The [help of the portal](https://test.hoydedata.no/LaserInnsyn2/help_no/topics/idh-topic230.htm) says that everything that can be downloaded without a login is free, on the same terms as Kartverket's other free data.
+- [Those terms](https://www.kartverket.no/api-og-data/vilkar-for-bruk) are CC BY 4.0, with the credit “© Kartverket”.
+
+The colours of the cloud come from the air photos it was matched from. They are used as measurements: haze and the shadows of that day are taken out, and every square metre of ground, every roof and every tree gets one colour. No photograph is in the file. What stands in `blender/surroundings.py` itself, the stones and shrubs of the islet, its left pine, and the walls and windows of the yellow cabin, is measured in one of the owner’s drone photos from July 2024, which are not in the repository. `COLOURS = "by eye"` in `blender/surroundings.py` leaves them out.
+
+“Kristiansand 2020” is closed and was not used. Depth data finer than 50 m is classified along the coast and was not asked for.
+
 ## Not included
 
 - **Orthophoto raster.** Norge i bilder WMS requires a token and is under the Norge digitalt licence. It is not rehosted. On 8 November 2026 the public innsyn client was used to look at the roofs; the image was not copied into this repository. Relief colour is still calculated from the terrain. See [BUILDINGS.md](BUILDINGS.md).

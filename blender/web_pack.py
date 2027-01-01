@@ -24,7 +24,7 @@ import new_site
 
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
-GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0, "horizon": 5.0, "cabin-out": 6.0, "today-house": 6.0, "place": 6.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
+GAIN = {"cabin-in": 20.0, "yard-in": 6.0, "hems": 4.0, "rooms": 4.0, "horizon": 5.0, "cabin-out": 6.0, "today-house": 6.0, "place": 6.0, "far": 3.0, "far-trees": 3.0}  # how much dark parts are lifted; the page undoes squeeze() with the same number
 Image.MAX_IMAGE_PIXELS = None
 site = json.loads((Path(__file__).resolve().parent / "site.json").read_text())
 
@@ -38,11 +38,11 @@ def squeeze(name, light):
     return (np.sqrt(x / (1 + x)) * 255).round().astype("u1")
 
 
-def save(name, pixels, quality):
-    """The picture at full size, and at half size for phones."""
+def save(name, pixels, quality, outline=100):
+    """The picture at full size, and at half size for phones. `outline` is how exactly the edge of what is see-through is kept, 100 for to the point."""
     picture = Image.fromarray(pixels)
     for suffix, size in (("", picture.size), ("-small", (picture.width // 2, picture.height // 2))):
-        picture.resize(size, Image.LANCZOS).save(OUT / f"{name}{suffix}.webp", quality=quality, method=5, use_sharp_yuv=True)
+        picture.resize(size, Image.LANCZOS).save(OUT / f"{name}{suffix}.webp", quality=quality, alpha_quality=outline, method=5, use_sharp_yuv=True)
     return [round((OUT / f"{name}{suffix}.webp").stat().st_size / 1e6, 2) for suffix in ("", "-small")]
 
 
@@ -59,7 +59,7 @@ def painted(name):
     if name == "place":  # the fire lights the stones round it, but seen at its full strength it is only white
         glow = glow * np.float32((1, 1.35, 1.1)) * (0.62 / np.maximum(glow.max(-1, keepdims=True), 0.62))
     light = raw["colour"].astype("f4") * (light if light.shape == raw["colour"].shape else double(light)) + glow
-    return save(name, squeeze(name, light), 96 if name == "cabin-in" else 94)
+    return save(name, squeeze(name, light), {"cabin-in": 96, "far": 84}.get(name, 94))
 
 
 def seen_from_above(name):
@@ -77,7 +77,7 @@ def seen_from_above(name):
         change = np.median(near[both], 0) / np.median(mine[both], 0)
         print(f"far greens times {np.round(change, 2)}, from {both.sum()} places")
         light *= 1 + (change - 1) * green(light)[..., None]
-    return save(name, squeeze(name, light), 88)
+    return save(name, squeeze(name, light), 80 if name.startswith("far-") else 88)
 
 
 LOWEST = 0.17  # 2.6 degrees up: below that you see land nearly everywhere, and the formula stays as it is there
@@ -112,9 +112,11 @@ def measure_sky(raw):
 
 
 def horizon(name):
-    """The bay and the land all the way round, as the share of the sky's light that is seen there, so that bare sky is plain white. The sky itself is a formula:
-    in a compressed picture it gets streaks. Most rows are close to the horizon, where there is something to see: the height goes with the square of the row."""
+    """The bay and the land all the way round, for what windows and railings mirror: the page has the land itself as shapes. It holds the share of the sky's light that is seen there, so that
+    bare sky is plain white. The sky is a formula: in a compressed picture it gets streaks. Most rows are close to the horizon, where there is something to see: the height goes with the square of the row."""
     land = np.load(RAW / f"{name}.npz")["land"].astype("f4")
+    while land.shape[1] > 1024:
+        land = (land[::2, ::2] + land[1::2, ::2] + land[::2, 1::2] + land[1::2, 1::2]) / 4
     tall = land.shape[0]
     row = 1 - (np.arange(tall // 2) + 0.5) / (tall // 2) * 2
     at = np.clip((1 - np.sign(row) * row**2) / 2 * tall - 0.5, 0, tall - 1)
@@ -145,6 +147,21 @@ def run_out(sheet):
 def trees(name):
     known, alpha = run_out(np.load(RAW / "trees.npz")["sheet"].astype("f4"))
     return save("trees", np.concatenate([squeeze(name, known), (alpha * 255).round().astype("u1")], -1), 88)
+
+
+def far_trees(name):
+    known, alpha = run_out(np.load(RAW / "far-trees.npz")["sheet"].astype("f4"))
+    return save(name, np.concatenate([squeeze(name, known), (alpha * 255).round().astype("u1")], -1), 78, 70)
+
+
+def filled(sheet, sizes, turns):
+    """How wide and high the picture of each kind of tree is in metres, and the part of it that the tree fills, over all sides: as wide as the furthest twig, and up to the top."""
+    tiles, kinds = (sheet[..., 3] > 0.06).reshape(turns, -1, len(sizes), sheet.shape[1] // len(sizes)).any(0), []  # rows, kinds, columns
+    for number, (wide, high) in enumerate(sizes):
+        rows, columns = np.where(tiles[:, number])
+        middle = (tiles.shape[2] - 1) / 2
+        kinds.append([round(float(v), 3) for v in (wide, high, min(1, 2 * (abs(columns - middle).max() + 3) / tiles.shape[2]), min(1, 1 - (rows.min() - 3) / tiles.shape[0]))])
+    return kinds
 
 
 def plants(name):
@@ -184,7 +201,7 @@ class Pack:
     """Shapes one after another in a single file, with a list of where each begins."""
 
     def __init__(self):
-        self.data, self.items = bytearray(), {}
+        self.data, self.items, self.tables = bytearray(), {}, {}
 
     def put(self, array):
         while len(self.data) % 4:
@@ -193,17 +210,22 @@ class Pack:
         self.data += folded(array)
         return at
 
-    def shape(self, name, rows, index, columns):
+    def table(self, name, array):
+        """Numbers that are not a shape, a row for everything."""
+        self.tables[name] = {"at": self.put(array), "rows": array.shape[0], "columns": array.shape[1], "bytes": array.itemsize}
+
+    def shape(self, name, rows, index, columns, step=None):
+        """`step` is how finely places are kept, in metres; without it they are kept as finely as 16 bits allow."""
         place = rows[:, :3]
         low, high = place.min(0), place.max(0)
-        step = np.maximum(high - low, 1e-6) / 65535
+        step = np.maximum(high - low, 1e-6) / 65535 if step is None else np.array(step, float)
         whole = np.zeros((len(rows), 4), "u2")
         whole[:, :3] = np.round((place - low) / step)
         if columns == "uv" and rows.shape[1] > 5:
             whole[:, 3] = grain_code(rows[:, 5:9])
         item = {"points": len(rows), "corners": len(index), "low": low.tolist(), "step": step.tolist(), "place": self.put(whole)}
         if columns == "uv":
-            item["uv"] = self.put(np.round(np.clip(rows[:, 3:5], 0, 1) * 65535).astype("u2"))
+            item["uv"] = self.put((np.round(np.clip(rows[:, 3:5], 0, 1) * 16383).astype("u2") * 4 if name.startswith("far") else np.round(np.clip(rows[:, 3:5], 0, 1) * 65535)).astype("u2"))
         if columns == "normal":
             turned = np.zeros((len(rows), 4), "i1")
             turned[:, :3] = np.round(rows[:, 3:6] * 127)
@@ -220,17 +242,19 @@ for file in sorted(RAW.glob("*.npz")):
     stage = name.split("-")[0] if name.startswith(("today-", "dig-")) else "new"
     if stage not in packs or name.endswith("-stand"):
         continue
-    if name in ("trees", "plants", "horizon") or name.endswith("cover") or "above-" in name:
-        jobs[name] = {"trees": trees, "plants": plants, "horizon": horizon}.get(name, cover if name.endswith("cover") else seen_from_above)
+    if name in ("trees", "plants", "horizon", "far-trees") or name.endswith("cover") or "above-" in name:
+        jobs[name] = {"trees": trees, "plants": plants, "horizon": horizon, "far-trees": far_trees}.get(name, cover if name.endswith("cover") else seen_from_above)
         continue
     raw = np.load(file)
     columns = "normal" if name.endswith(("-clear", "-dark", "-mirror")) else "" if "ground-" in name else "uv"
-    used, first, index = np.unique(raw["index"], return_index=True, return_inverse=True)
-    order = np.argsort(first)  # the corners in the order in which the triangles want them, which zips better too
-    rows, index = raw["rows"][used[order]], np.argsort(order)[index.ravel()]
-    if columns == "uv":
-        rows[:, 4] = 1 - rows[:, 4]  # counted from the top of the picture
-    packs[stage].shape(name, rows, index.ravel(), columns)
+    steps = {"far": (0.125, 0.125, 0.02), "far-ground-square": (0.25, 0.25, 0.05), "far-ground-round": (2, 2, 0.25)}  # what is far away is kept less finely
+    for part, which, step in ((name, "index", steps.get(name)), *((("far-things", "things", None),) if name == "far" else ())):
+        used, first, index = np.unique(raw[which], return_index=True, return_inverse=True)
+        order = np.argsort(first)  # the corners in the order in which the triangles want them, which zips better too
+        rows, index = raw["rows"][used[order]], np.argsort(order)[index.ravel()]
+        if columns == "uv":
+            rows[:, 4] = 1 - rows[:, 4]  # counted from the top of the picture
+        packs[stage].shape(part, rows, index.ravel(), columns, step)
     if columns == "uv":
         jobs[name] = painted
 if "dig" in packs:
@@ -351,18 +375,24 @@ if (RAW / "trees.npz").exists():
             key = tuple(np.round(row, 1).tolist())
             seen[key] = row, seen.get(key, (0, 0))[1] | bit
     stand, stages = np.array([row for row, _ in seen.values()]), [bits for _, bits in seen.values()]
-    # the part of its picture that each kind fills, over all sides: as wide as the furthest twig, and up to the top
-    tiles = (raw["sheet"][..., 3] > 0.06).reshape(8, -1, len(sizes), raw["sheet"].shape[1] // len(sizes)).any(0)  # rows, kinds, columns
-    kinds = []
-    for number, (wide, high) in enumerate(sizes):
-        rows, columns = np.where(tiles[:, number])
-        middle = (tiles.shape[2] - 1) / 2
-        kinds.append([round(float(v), 3) for v in (wide, high, min(1, 2 * (abs(columns - middle).max() + 3) / tiles.shape[2]), min(1, 1 - (rows.min() - 3) / tiles.shape[0]))])
+    kinds = filled(raw["sheet"], sizes, 8)
     # a tree on its own gets this much of the light it had alone under the sky, and one deep in the forest less; measured against renders
     apart = np.hypot(*(stand[:, None, :2] - stand[None, :, :2]).transpose(2, 0, 1))
     crowd = np.clip(np.exp(-((apart / 7) ** 2)).sum(1) - 1, 0, 4) / 4
     light = 0.60 - 0.25 * crowd
     model["trees"] = {"turns": 8, "kinds": kinds, "stand": [[*(round(float(v), 2) for v in (*row, bright)), bits] for row, bright, bits in zip(stand, light, stages)]}
+if (RAW / "far-trees.npz").exists():
+    # the land across the bay: every tree there, what the pictures from above cover, and how the air between lightens what is far off
+    raw = np.load(RAW / "far-trees.npz")
+    stand = raw["stand"]
+    stand = stand[np.lexsort((stand[:, 1] // 40, stand[:, 0] // 40, -stand[:, -1]))]  # those that can show from the plot first, and neighbours together, which zips better
+    low, step = stand[:, :3].min(0), np.ptp(stand[:, :3], 0) / 65535
+    packs["new"].table("far-place", np.column_stack([np.round((stand[:, :3] - low) / step), stand[:, 3]]).astype("u2"))
+    packs["new"].table("far-looks", np.round(np.clip(np.column_stack([stand[:, 4:9] / 2, stand[:, 9]]), 0, 1) * 255).astype("u1"))
+    import surroundings_air as air
+    model["far"] = {"shown": [int(np.load(RAW / f"far-ground-{part}.npz")["shown"]) for part in ("square", "round")], "trees": {"turns": int(raw["turns"]), "kinds": filled(raw["sheet"], raw["sizes"], int(raw["turns"])), "near": int(stand[:, -1].sum()), "low": low.tolist(), "step": step.tolist()},
+                    "square": np.load(RAW / "far-above-square.npz")["window"].tolist(), "round": np.load(RAW / "far-above-round.npz")["window"].tolist(), "air": list(air.AIR), "airlight": list(air.AIRLIGHT)}
+model["tables"] = packs["new"].tables
 for name, pack in packs.items():
     (OUT / ("shapes.bin" if name == "new" else f"shapes-{name}.bin")).write_bytes(gzip.compress(bytes(pack.data), 9, mtime=0))
 # Every file is named after what is in it. A browser keeps files for a while, and would else put the pictures of one version on the shapes of another.
