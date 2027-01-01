@@ -1,15 +1,13 @@
 /** The land across the bay, with its trees and houses, the sea out to the horizon, and the air in between. All of it stands where it really is, so it shifts as it should when you walk about. Made by blender/far_model.py. */
 import * as THREE from "three";
-import { BEHIND_ALL, CUT_OUT, GRAIN, material, PLACE, SEA, sea as water_, type Shared } from "./looks";
+import { AIR, BEHIND_ALL, CUT_OUT, GRAIN, material, PLACE, SEA, sea as water_, type Shared } from "./looks";
 import type { Store } from "./model";
 import { Squares, without } from "./squares";
 
 /** The pictures this needs, by the names they have in the model. */
 export const PICTURES = ["far", "far-above-square", "far-above-round", "far-trees"];
 
-const AIR = /* glsl */ `
-uniform vec3 air, airlight; // how much of the light is lost per metre, and what comes instead
-vec3 hazed(vec3 c, vec3 at) { vec3 left = exp(-length(cameraPosition - at) * air); return c * left + airlight * (1.0 - left); }`;
+const TWO_TRIANGLES = [0, 1, 2, 0, 2, 3]; // of a tree's four corners
 
 /** What the land looks like from straight above, with the trees on it: fine in the square round the bay, coarse further out. */
 const ABOVE = /* glsl */ `
@@ -54,7 +52,7 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
   };
   const three = (v: number[]) => ({ value: new THREE.Vector3(v[0], v[1], v[2]) });
   const window_ = (w: number[]) => ({ value: new THREE.Vector4(w[0], w[3], 1 / (w[2] - w[0]), 1 / (w[3] - w[1])) });
-  const air = { air: three(far.air), airlight: three(far.airlight) };
+  const air = { air: shared.air, airlight: shared.airlight };
   const water = water_(shared);
   const above = { square: picture("far-above-square"), round_: picture("far-above-round"), squareWindow: window_(far.square), roundWindow: window_(far.round), gains: { value: new THREE.Vector2(shared.gain["far-above-square"], shared.gain["far-above-round"]) } };
 
@@ -74,6 +72,9 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
       #ifndef DRY
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
+        #ifdef SHALLOW
+        if (at.z < -0.35) discard; // further down it is the bottom of the near ground that you see round the islets
+        #endif
         vec3 p = surfaceAbove(at);
         c = mirrored(drowned(c, at), p, ripples(p));
       }
@@ -93,7 +94,7 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
 
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(48000, 48000), material(shared, "outside", { ...air, ...water }, BEHIND_ALL, SEA + AIR + /* glsl */ `
     varying vec3 at;
-    void main() { gl_FragColor = give(hazed(mirrored(vec3(0.002, 0.010, 0.009), at, ripples(at)), at), 1.0); }`, { depthWrite: false }));
+    void main() { gl_FragColor = give(hazed(mirrored(DEEP, at, ripples(at)), at), 1.0); }`, { depthWrite: false }));
   sea.renderOrder = 9; // after the sky, and both only where there is nothing else: it is the sea that takes the most work
   sea.frustumCulled = false;
 
@@ -102,10 +103,11 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
   group.add(...whole);
   const middle: [number, number] = [-6, 8]; // of the plot: from there what you see lies side by side in the list
   const air_ = [without(shore, "DRY"), shore];
+  const islets = [air_[0], without(shore, "SHALLOW")];
   const wet = without(shore, "FROM_PLOT"); // nobody there looks down on it
   const squares = [
     new Squares(whole[0], 160, { middle, looks: { plot: [without(shore, "FROM_PLOT", "DRY", "PLAIN"), wet], air: air_ } }), // and nobody comes as close as the grain shows, but for the islets
-    new Squares(whole[1], 160, { middle, looks: { plot: [without(shore, "FROM_PLOT", "DRY"), wet], air: air_ } }),
+    new Squares(whole[1], 160, { middle, looks: { plot: [without(shore, "FROM_PLOT", "DRY"), without(wet, "SHALLOW")], air: islets } }),
     new Squares(whole[2], 320, { middle, looks: { plot: [rest, rest], air: [rest, rest] }, shown: far.shown[0] }),
     new Squares(whole[3], 3500, { middle, looks: { plot: [rest, rest], air: [rest, rest] }, shown: far.shown[1] }),
   ];
@@ -154,7 +156,7 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
     const n = upTo - steps[1024];
     for (let k = 0, sum = 0; k < 1025; k++) [steps[k], sum] = [sum, sum + steps[k]]; // where each step begins
     for (let i = 0; i < upTo; i++) if (away[i] < 1024) order[steps[away[i]]++] = i;
-    for (let k = 0, at = 0; k < n; k++) for (const corner of [0, 1, 2, 0, 2, 3]) corners.array[at++] = order[k] * 4 + corner;
+    for (let k = 0; k < n * 6; k++) corners.array[k] = order[(k / 6) | 0] * 4 + TWO_TRIANGLES[k % 6];
     card.setDrawRange(0, n * 6);
     corners.clearUpdateRanges();
     corners.addUpdateRange(0, n * 6);
@@ -233,7 +235,7 @@ export function farLand(store: Store, shared: Shared, maps: Map<string, THREE.Te
     return i < 0 || j < 0 || i >= row || j * row + i >= high.length ? 0 : high[j * row + i];
   };
   const spare = new THREE.Group();
-  spare.add(new THREE.Mesh(whole[0].geometry, air_), new THREE.Mesh(card, trees.air));
+  spare.add(new THREE.Mesh(whole[0].geometry, [...air_, islets[1]]), new THREE.Mesh(card, trees.air));
   return { group, spare, sea, ground: whole, uses, height, sort, look: (view) => squares.forEach((one) => one.look(view, plot)) };
 }
 

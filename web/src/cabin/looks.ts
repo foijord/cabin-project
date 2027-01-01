@@ -102,8 +102,14 @@ vec3 steel(vec3 c, vec3 p) {
   return mix(c, dark, mix(lip, front / (ROW * over + front), thin)); // rows too thin to tell apart would flicker: there it is as dark as all its lips make it
 }`;
 
+/** The air between you and what is far off. */
+export const AIR = /* glsl */ `
+uniform vec3 air, airlight; // how much of the light is lost per metre, and what comes instead
+vec3 hazed(vec3 c, vec3 at) { vec3 left = exp(-length(cameraPosition - at) * air); return c * left + airlight * (1.0 - left); }`;
+
 /** The surface of the sea: ripples, the shore and sky mirrored in them, and what lies below seen through it. */
 export const SEA = /* glsl */ `
+const vec3 DEEP = vec3(0.002, 0.010, 0.009); // what comes up from where no bottom is seen
 uniform sampler2D reflection, depths; uniform mat4 project; uniform float time; uniform vec2 lens; // the nearest and the furthest that is drawn
 float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float noise(vec2 p) {
@@ -133,7 +139,7 @@ vec3 surfaceAbove(vec3 at) { return at + (cameraPosition - at) * (-at.z / max(0.
 /** The light left after the way down to a depth and up again. */
 vec3 drowned(vec3 c, vec3 at) {
   float up = normalize(cameraPosition - at).z;
-  return c * exp(at.z * (1.25 + 1.0 / sqrt(1.0 - (1.0 - up * up) / 1.777)) * vec3(0.46, 0.276, 0.244)) + vec3(0.002, 0.010, 0.009) * (1.0 - exp(at.z * 0.5));
+  return c * exp(at.z * (1.25 + 1.0 / sqrt(1.0 - (1.0 - up * up) / 1.777)) * vec3(0.46, 0.276, 0.244)) + DEEP * (1.0 - exp(at.z * 0.5));
 }
 /** How far what is mirrored in a spot lies behind it, as a share of the whole way to the eye: 0 where the water meets the shore, 1 for the sky. A wave moves the mirrored picture by that much less. */
 float behind(vec4 q) {
@@ -182,6 +188,9 @@ export interface Shared {
   sun: { value: THREE.Vector3 };
   /** Which way the ridges of the new roofs run, east and north, and how much they fall for every metre out. */
   ridge: { value: THREE.Vector3 };
+  /** What the air does to the light, per metre: how much is lost, and what comes instead. */
+  air: { value: THREE.Vector3 };
+  airlight: { value: THREE.Vector3 };
   /** What the sea mirrors, and how to find a spot in that picture. */
   reflection: { value: THREE.Texture };
   /** How far off everything in that picture is, and the nearest and the furthest that it can hold. */
@@ -243,14 +252,14 @@ export function painted(shared: Shared, name: string, map: THREE.Texture, bright
 /** The ground, seen from above: a fine picture near the cabin and a coarser one further out. The bottom of the sea is part of it. */
 export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[], wide: THREE.Texture, wideWindow: number[], rock: number[]) {
   const window = (w: number[]) => new THREE.Vector4(w[0], w[3], 1 / (w[2] - w[0]), 1 / (w[3] - w[1]));
-  return material(shared, "outside", { near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, rock: { value: new THREE.Vector3(...(rock as [number, number, number])) }, cover: { value: null }, grains: shared.grains, ...sea(shared) }, /* glsl */ `
+  return material(shared, "outside", { air: shared.air, airlight: shared.airlight, near: { value: near }, wide: { value: wide }, gain: { value: shared.gain["above-near"] }, nearWindow: { value: window(nearWindow) }, wideWindow: { value: window(wideWindow) }, rock: { value: new THREE.Vector3(...(rock as [number, number, number])) }, cover: { value: null }, grains: shared.grains, ...sea(shared) }, /* glsl */ `
     varying vec3 at, facing;
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
       at = w.xyz;
       facing = normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]); // the points are kept as shares of a box, which is not a cube
       gl_Position = projectionMatrix * viewMatrix * w;
-    }`, SEA + GRAIN + /* glsl */ `
+    }`, SEA + AIR + GRAIN + /* glsl */ `
     uniform sampler2D cover; // where there is lawn, heath and crushed stone
     uniform sampler2D near, wide; uniform vec4 nearWindow, wideWindow; uniform vec3 rock; varying vec3 at, facing;
     vec2 on(vec2 p, vec4 w) { return vec2(p.x - w.x, w.y - p.y) * w.zw; }
@@ -296,7 +305,8 @@ export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[]
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);
         vec2 tilt = ripples(p);
-        c = mirrored(drowned(land(at.xy + tilt * min(-at.z, 2.5) * 0.8), at), p, tilt);
+        vec2 q = on(at.xy, wideWindow), rim = min(q, 1.0 - q) / wideWindow.zw; // metres to the end of this ground: towards it the bottom fades into the open sea
+        c = hazed(mirrored(mix(DEEP, drowned(land(at.xy + tilt * min(-at.z, 2.5) * 0.8), at), smoothstep(2.0, 40.0, min(rim.x, rim.y))), p, tilt), p);
       } else
       #endif
       {

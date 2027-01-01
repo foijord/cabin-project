@@ -64,7 +64,10 @@ def _on_islets(x, y):
 def without_islets(ground, sea, x, y):
     """The ground without the two islets, which the laser of 2013 rounds off. Returns it, and where the sea is."""
     here = _on_islets(x, y)
-    return np.where(here, np.minimum(ground, -2.5), ground).astype(ground.dtype), None if sea is None else sea | here
+    inside = np.minimum.reduce([x - ISLETS[0], ISLETS[2] - x, y - ISLETS[1], ISLETS[3] - y])  # metres from the edge of that place, which the islets keep 4.8 m away from
+    deep = np.clip(inside / 4, 0, 1)
+    deep = deep * deep * (3 - 2 * deep)  # a slope and not a step, which would show from the air
+    return np.minimum(ground, ground + (-2.5 - ground) * deep).astype(ground.dtype), None if sea is None else sea | here
 
 
 def growth(x, y, guess):

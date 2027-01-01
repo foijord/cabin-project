@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { COLORS, digging, share, STEPS, told, type Step } from "./digging";
 import { clearGlass, darkGlass, eye, ground, heaven, lookingGlass, painted, trees, type Brightness, type Shared } from "./looks";
 import { farLand, PICTURES } from "./land";
-import { Squares } from "./squares";
+import { Squares, without } from "./squares";
 import { area, inside, place, Solid, Store, within, type Axes } from "./model";
 import { Mover, type Stand } from "./mover";
 import { pipes } from "./pipes";
@@ -74,7 +74,7 @@ async function start() {
   const plain = new THREE.DataArrayTexture(new Uint8Array(6).fill(128), 1, 1, 6); // until the grain is there: no lighter and no darker
   plain.format = THREE.RedFormat;
   plain.needsUpdate = true;
-  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, ridge: { value: new THREE.Vector3(...model.cabin.inland, model.cabin.slope) }, reflection: { value: nothing }, depths: { value: nothing }, lens: { value: new THREE.Vector2(camera.near, camera.far) }, project: { value: new THREE.Matrix4() }, time: eye.time };
+  const shared: Shared = { gain: model.gain, grains: { value: plain }, sky, clear: { value: model.sky.clear.map((c) => new THREE.Vector3(...c)) }, sun: { value: new THREE.Vector3(...model.sky.sun) }, ridge: { value: new THREE.Vector3(...model.cabin.inland, model.cabin.slope) }, reflection: { value: nothing }, depths: { value: nothing }, lens: { value: new THREE.Vector2(camera.near, camera.far) }, project: { value: new THREE.Matrix4() }, time: eye.time, air: { value: new THREE.Vector3(...model.far!.air) }, airlight: { value: new THREE.Vector3(...model.far!.airlight) } };
   const uses = new Map<string, THREE.IUniform[]>(); // where each picture is shown, to put a sharper one in its place
   const groups: Record<Version, THREE.Group> = { whole: new THREE.Group(), hems: new THREE.Group(), rooms: new THREE.Group() };
   const fresh = new THREE.Group(); // what there is only with the new cabin
@@ -122,8 +122,9 @@ async function start() {
   const panes = clearGlass(shared);
   const glass: THREE.Mesh[] = [];
   const dark = darkGlass(shared);
+  const distant = Object.assign(without(dark), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 }); // across the bay a window and its frame are as good as in one plane: the glass goes first
   const pane = (name: string) => {
-    const mesh = store.mesh(name, name.endsWith("-dark") ? dark : panes);
+    const mesh = store.mesh(name, name === "far-dark" ? distant : name.endsWith("-dark") ? dark : panes);
     if (name.endsWith("-clear")) mesh.renderOrder = 30;
     return mesh;
   };
@@ -961,7 +962,13 @@ async function start() {
   if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without
   if (fine) await sharpen(["cabin-in", "place", "site", "yard-in", "trees", "neighbour", "above-wide", ...PICTURES, "horizon"]);
   document.documentElement.dataset.ready = fine ? "2" : "1";
-  await renderer.compileAsync(far.spare, camera, scene);
+  // What is drawn only from the air: its shaders are made ready now, for the picture and for what the sea mirrors, or the page would halt as you go up.
+  for (const target of [null, reflection]) {
+    renderer.setRenderTarget(target);
+    const made = renderer.compileAsync(far.spare, camera, scene);
+    renderer.setRenderTarget(null);
+    await made;
+  }
   // Then the other stages, so that you can go back and forth between them without waiting.
   const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};
   if (!saveData)
