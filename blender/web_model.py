@@ -243,44 +243,48 @@ def tidy(obj):
     drop = np.zeros(len(mesh.polygons), bool)
 
     def gets_out(spot, normal, turns=10):
-        """Whether you come out under the sky, or in sight of the middle of a room."""
+        """How directly you come out under the sky, or in sight of the middle of a room: 1 at once, less for every turn on the way, and 0 if you do not."""
         at, n = spot, normal
-        for _ in range(turns):
+        for turn in range(turns):
             start = at + n * 0.0015
             for room in ROOMS:
                 to_room = room - start
                 far = to_room.length
                 if far < 7 and to_room.dot(n) > 0 and tree.ray_cast(start, to_room, far)[0] is None:
-                    return True
+                    return (turn + 1) ** -2
             way = ways[int(chance() * 40000)] + n * 1.001
             hit, facing, _, _ = tree.ray_cast(start, way, 90)
             if hit is None:
-                return way.z > 0
+                return (turn + 1) ** -2 if way.z > 0 else 0
             at, n = hit, facing if way.dot(facing) < 0 else -facing
-        return False
+        return 0
 
     def look(i, least=16):
-        """How often you get out from the front and from the back of a face, with `least` tries before it counts as hidden."""
+        """How often you get out from the front and from the back of a face, with `least` tries before it counts as hidden, and from which of them it goes more directly."""
         numbers, areas = zip(*parts[i])
         front = back = tries = 0
+        direct = [0.0, 0.0]
         most = max(least, min(400, sum(areas) / 0.004))  # so that a strip of a wall that shows beside a door is found too
-        # When you get out from both sides, as through a slit under a roof, it takes more tries to be sure which side is the outer one.
-        while tries < 5 or (front == back and tries < 16) or (front == back == 0 and tries < most) or (front and back and tries < 80 and (front - back) ** 2 < 12 * (front + back)):
+        enough, limit = (4, 300) if sum(areas) > 0.05 else (1, 80)  # a large face on the wrong side is a black wall on the page
+        # You may get out from both sides, as through a slit under a wall. From the outer side it goes at once, from the inner one after many turns. So a way out with many turns says little, and then it
+        # takes more tries to be sure.
+        while tries < 5 or (front == back and tries < 16) or (front == back == 0 and tries < most) or (front + back and tries < limit and (sum(direct) < enough or max(direct) < 3 * min(direct))):
             a, b, c = (Vector(points_[v]) for v in shapes[rng.choices(numbers, areas)[0]])
             u, v = chance(), chance()
             if u + v > 1:
                 u, v = 1 - u, 1 - v
             spot, normal = a + (b - a) * u + (c - a) * v, (b - a).cross(c - a).normalized()
-            front += gets_out(spot, normal)
-            back += gets_out(spot, -normal)
+            ways_out = gets_out(spot, normal), gets_out(spot, -normal)
+            front, back = front + (ways_out[0] > 0), back + (ways_out[1] > 0)
+            direct = [direct[0] + ways_out[0], direct[1] + ways_out[1]]
             tries += 1
-        sure[i] = abs(front - back) / tries
-        return front, back
+        sure[i] = abs(direct[0] - direct[1]) / max(sum(direct), 1e-9) * min(1, (front + back) / 3)  # not by the tries that led nowhere: a wall can be hidden behind its door for the most part
+        return front, back, direct[1] > direct[0]
 
     sure, turned = np.zeros(len(mesh.polygons)), np.zeros(len(mesh.polygons), bool)
     for i in range(len(mesh.polygons)):
-        front, back = look(i) if parts[i] else (0, 0)  # none: no wider than a line
-        drop[i], turned[i] = front == back == 0, back > front
+        front, back, turned[i] = look(i) if parts[i] else (0, 0, False)  # none: no wider than a line
+        drop[i] = front == back == 0
     # Under a stair or in a corner it takes long to find the way out. So where a hidden face lies against one that is seen, it gets more tries, and then those next to it.
     beside = {}
     for face in mesh.polygons:
@@ -292,9 +296,9 @@ def tidy(obj):
         again = {i for i in np.flatnonzero(drop).tolist() if i not in tried and parts[i] and any(not drop[j] for key in edge_of[i] for j in beside[key])}
         tried |= again
         for i in again:
-            front, back = look(i, 120)
+            front, back, other = look(i, 120)
             if front or back:
-                drop[i], turned[i] = False, back > front
+                drop[i], turned[i] = False, other
                 found += 1
     # And where it is not clear which side is seen, as on crushed stone under a stair, a face goes with those it is joined to.
     ring = [list(zip(face.vertices, [*face.vertices[1:], face.vertices[0]])) for face in mesh.polygons]
