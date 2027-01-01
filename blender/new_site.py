@@ -18,8 +18,12 @@ scene = json.loads((ROOT / "web/public/data/scene.json").read_text())
 grid = scene["terrain"]
 E0, N0 = scene["property"]["easting"], scene["property"]["northing"]
 _raw = np.fromfile(ROOT / "web/public/data/terrain.bin", "<f4").reshape(grid["height"], grid["width"])[::-1]
-LAND = np.where(np.isfinite(_raw), _raw, -0.7)
+TOO_HIGH = 0.12  # the laser scan from 2013 lies so much over the ground, seen from the roofs and from stones on the lawn in the photos; the surface survey of 2026 and the national 1 m ground say the same
+LAND = np.where(np.isfinite(_raw), _raw - TOO_HIGH, -0.7)
 SHORE = dict(np.load(ROOT / "blender/shore.npz"))  # the shore as two of the photos show it: the steps, the rock and the stones there are finer than the national data. For the pictures only
+# Bare ground as the open surface survey of spring 2026 has it (made from air photos, 25 cm between the heights, good to about 0.1 m): the yard as it is dug out now, the lawn, the bank by the annex.
+# Its level is set so that it fits the roofs and the stones on the lawn.
+AIR = dict(np.load(ROOT / "blender/ground_2026.npz"))
 SURVEY = dict(np.load(ROOT / "blender/ground.npz")) if (ROOT / "blender/ground.npz").exists() else None  # its edges are 0
 W0, S0 = grid["westCellCenterEasting"] - E0, grid["southCellCenterNorthing"] - N0
 ACROSS = (P["MNE"] - P["MNW"])[:2] / np.linalg.norm((P["MNE"] - P["MNW"])[:2])
@@ -88,7 +92,7 @@ def _between(a, west, south, cell, px, py):
 
 
 def national(px, py):
-    """Height above the sea in the national data from 2013, at metres east and north of the address point."""
+    """Height above the sea in the national data from 2013, let down to where the ground is, at metres east and north of the address point."""
     return _between(LAND, W0, S0, 0.5, px, py)
 
 
@@ -143,8 +147,8 @@ LOWERED += [(site[name], 4.0, np.zeros((0, 2)), np.array([P[corner][2] - 0.20, 0
 RAISED = [(site["porch_rock"]["ring"], site["porch_rock"]["steep"], *_sheet(site["porch_rock"]["heights"]))]
 
 
-def corrected(px, py):
-    """How much the ground lies above the data from 2013 today, less than 0 where it lies lower: what a survey has found, or else what the photos show."""
+def _judged(px, py):
+    """How much the ground lies above the data from 2013 today, less than 0 where it lies lower, as far as the drone photos and older air photos show it."""
     px, py = np.broadcast_arrays(np.asarray(px, float), np.asarray(py, float))
     out = np.zeros(px.shape)
     for ring, side, spots, weights, up in [(*part, False) for part in LOWERED] + [(*part, True) for part in RAISED]:
@@ -155,13 +159,43 @@ def corrected(px, py):
         x, y = px[near], py[near]
         level = weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots)) - national(x, y)
         out[near] = out[near] + np.clip(level - out[near], 0, side * deep_in(x, y, ring)) if up else np.minimum(out[near], level + side * beside(x, y, ring))
+    return out
+
+
+def _from_the_air(fade=2.0):
+    """What the survey of 2026 adds to that, on its own grid. Round the ground it has seen the difference fades out over two metres."""
+    seen, (h, w) = AIR["cm"] > -32768, AIR["cm"].shape
+    x, y = np.meshgrid(float(AIR["west"]) + np.arange(w) * float(AIR["cell"]), float(AIR["south"]) + np.arange(h) * float(AIR["cell"]))
+    add, known = np.where(seen, AIR["cm"] / 100 - national(x, y) - _judged(x, y), 0.0), seen * 1.0
+    steps = round(fade / float(AIR["cell"]))
+    for k in range(steps):
+        total, count = (sum(np.pad(a, 1)[1 + i : 1 + i + h, 1 + j : 1 + j + w] for i in (-1, 0, 1) for j in (-1, 0, 1)) for a in (add * (known > 0), (known > 0) * 1.0))
+        new = (known == 0) & (count > 0)
+        add, known = np.where(new, total / np.maximum(count, 1), add), np.where(new, 1 - (k + 1) / steps, known)
+    for _ in range(2):  # gravel and grass are smoother than the survey has them
+        total, count = (sum(np.pad(a, 1)[1 + i : 1 + i + h, 1 + j : 1 + j + w] for i in (-1, 0, 1) for j in (-1, 0, 1)) for a in (add * (known > 0), (known > 0) * 1.0))
+        add = np.where(known > 0, total / np.maximum(count, 1), 0)
+    return add * known
+
+
+_ADDED = _from_the_air()
+
+
+def corrected(px, py):
+    """How much the ground lies above the data from 2013 today: what a survey on the spot has found, or else what the survey from the air and the photos show."""
+    px, py = np.broadcast_arrays(np.asarray(px, float), np.asarray(py, float))
+    h, w = _ADDED.shape
+    (x0, y0), cell = (float(AIR["west"]), float(AIR["south"])), float(AIR["cell"])
+    on = (px > x0) & (px < x0 + (w - 1) * cell) & (py > y0) & (py < y0 + (h - 1) * cell)
+    out = _judged(px, py) + np.where(on, _between(_ADDED, x0, y0, cell, px, py), 0)
     found = surveyed(px, py)
     return np.where(found == 0, out, found)
 
 
 def shore(px, py):
-    """How much the shore lies above the national data."""
-    return _between(SHORE["shift"], float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py)
+    """How much the shore lies above the national data. Its heights come from the photos, so what the data is let down by is given back there."""
+    at = float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py
+    return _between(SHORE["shift"], *at) + TOO_HIGH * np.clip(_between(SHORE["sure"] / 250, *at), 0, 1) * within_shore(px, py)
 
 
 def within_shore(px, py):

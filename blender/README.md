@@ -27,13 +27,15 @@ Measured sizes are good to about 2 %, or 30 cm over the length of the cabin. `ol
 
 Heights are in NN2000 and good to about 10 cm. They rest on the sea level at the Tregde tide gauge when the photos were taken, and on the 2013 ground on the lawn. Without the lawn they come out up to 10 cm higher. An open surface model from 2023 was not used, only compared: it agrees within 1 cm on the terrace, 7 cm on the jetty and 15 cm on the roof of the main cabin. An earlier version of the model had the buildings 10 to 15 cm too low.
 
+Bare ground on the plot comes from an open surface survey that was made from air photos in spring 2026, with a height every 25 cm (`ground_2026.npz`): the yard behind the cabin as it is dug out now, the lawn, and the bank by the annex. The laser scan from 2013 fills in the rest. It is let down by 12 cm, for it lies that much too high against the roofs, the survey of 2026 and three stones on the lawn whose heights come from the photos. Together they are good to about 10 cm in the open, and less so at steep rock and under trees.
+
 The shore between the terrace by the water and the lawn (`shore.npz`) was worked out from two photos taken 15 seconds apart. It has the real steps, ledges and edges of the grass, with a height every 10 cm. The stones on the beach, by the steps and along the fence are placed one by one. The smaller stones in the slope by the jetty are not.
 
 ## What is guessed
 
 - The annex's west end, how high the window over its toilet door goes, and if its other window frames were painted white too.
 - Most of the main cabin's front room, and the south and east side of the woodshed.
-- How high the yard behind the cabin lies. It was judged from the sill of the back door and is good to 20 or 30 cm.
+- How high the yard lies in the last metre towards the walls, where the eaves hid it from above.
 - The ground under the main cabin and the terrace. The scan from 2013 shows a garden there, from before the terrace was built. It is taken to slope up from the front edge to the cabin.
 - How deep the rock lies: see [The groundwork](#the-groundwork).
 - The seabed, the far shore and most of the trees.

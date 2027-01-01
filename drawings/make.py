@@ -74,7 +74,7 @@ def in_norwegian(changes, before, plan, rooms):
     out, told = [], set()
     for name, a, b in changes:
         if name == "ground":
-            out.append("Dagens terreng er nå målt inn på stedet." if b == "innmålt" else "Dagens terreng er igjen hentet fra 2013.")
+            out.append("Dagens terreng er nå målt inn på stedet." if b == "innmålt" else f"Dagens terreng er hentet fra {b}.")
         elif name in NAMES and b is not None:
             label, unit, digits = NAMES[name]
             if a is None:

@@ -301,8 +301,8 @@ STRIP_LOAD = ROOF_DESIGN * (OUT / 2 + OVER_SIDE) + 1.2 * 2.0 + (1.2 * DEAD_LOFT 
 
 
 # ---- sizes the sheets write as text ----
-GROUND = "innmålt" if SURVEY else "2013"  # where today's ground comes from
-GROUND_SURE = "innmålt terreng" if SURVEY else "terreng fra 2013 (±0,1–0,2 m på åpen mark, mer i bratt fjell)"
+GROUND = "innmålt" if SURVEY else "2013 og 2026"  # where today's ground comes from
+GROUND_SURE = "innmålt terreng" if SURVEY else "terreng fra laser i 2013 og flybilder i 2026 (±0,1 m på åpen mark, mer i bratt fjell)"
 def ring_area(ring):
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, [*ring[1:], ring[0]]))) / 2
 

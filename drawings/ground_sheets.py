@@ -273,7 +273,7 @@ def digging(book):
         (f"Skråningen mot veien stiger {ratio(d.BANK['rise'])}, og {ratio(d.BANK['steepest'])} ved bakhjørnet, der den slutter {num(FACTS['bank to boundary'], 1)} m fra eiendomsgrensa. Så bratt står bare fjell eller fast grunn med stein utenpå. Løs jord trenger ca. 1:1,5. Da må hytta {num(FACTS['move for a slope of 1:1.5'], 1)} m nærmere sjøen, og byggegrensa gir plass til {num(min(FACTS['deck to building line'], FACTS['storage to building line']), 1)} m. Prøvegropa her avgjør.", RED),
         ("Støttemur er ikke et alternativ her: kommuneplanen (§ 14) tillater høyst 1,5 m.", RED),
         (f"Gravingen er opptil {height(DEEPEST, False)[:-1]} m dyp. Ingen graving mot veien før grensa er påvist.", RED),
-        *([] if d.SURVEY else [("Terrenget er fra 2013. Bak hytta kan det være endret siden, så mengdene må regnes på nytt etter innmåling.", RED)]),
+        *([] if d.SURVEY else [("Terrenget er fra flybilder i 2026 der bakken er synlig, og ellers fra 2013. Mengdene må regnes på nytt etter innmåling.", RED)]),
         ("Sprenging så nær naboen, nausten og veien krever egen plan og tilstandskontroll av nabobygg.", RED)], 1.8)
     G.update(V)
     return s

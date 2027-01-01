@@ -38,7 +38,7 @@ These are set by hand in `design.py` and need a look after a large change: the b
 
 ## Better ground
 
-Today's ground comes from a laser survey flown in 2013, with one height every 0.5 m. A new survey of the plot replaces it, in both the drawings and the 3D model:
+Today's ground comes from a laser survey flown in 2013, with one height every 0.5 m, and where the ground is bare from an open surface survey made from air photos in spring 2026, with one every 0.25 m (`blender/ground_2026.npz`). Together they are good to about 0.1 m. A new survey of the plot replaces it, in both the drawings and the 3D model:
 
 ```sh
 uv run blender/ground.py points.csv

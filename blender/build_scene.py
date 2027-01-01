@@ -1304,8 +1304,8 @@ def build_terrain():
     sea = ~np.isfinite(raw)
     offshore = spread(~sea, 80) * CELL
     # At steep rock the grid of the survey reaches half a metre further out than the rock does in the photos, so the lowest ground is let down a little.
-    low = np.nan_to_num(raw)
-    height = np.where(sea, -0.70 - 0.13 * offshore, low - 0.22 * np.clip(1 - low / 0.6, 0, 1)).astype("f4")
+    low = np.nan_to_num(raw) - new_site.TOO_HIGH
+    height = np.where(sea, -0.70 - 0.13 * offshore, low - (0.22 - new_site.TOO_HIGH) * np.clip(1 - low / 0.6, 0, 1)).astype("f4")
     height = np.where(sea, soften(height, 4), height)
     rows, cols = np.mgrid[0:H, 0:W]
     x, y = cols * CELL - OX, rows * CELL - OY
