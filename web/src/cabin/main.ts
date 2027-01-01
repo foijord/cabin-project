@@ -427,7 +427,7 @@ async function start() {
     low = innerHeight - Math.min(...["stages", "row"].map((id) => $(id).getBoundingClientRect()).filter((box) => box.top > innerHeight / 2).map((box) => box.top), innerHeight);
     const [width, height] = [canvas.clientWidth, canvas.clientHeight];
     camera.setViewOffset(width, height, 0, 0.42 * low, width, height); // the middle of the view is the middle of what the buttons leave free
-    moved = performance.now();
+    stir();
   };
   const watch = new ResizeObserver(measure);
   for (const panel of [canvas, ...panels]) watch.observe(panel);
@@ -485,17 +485,32 @@ async function start() {
   const hint = $("hint");
   const hands = phone
     ? ["Drag to turn, pinch to zoom, double-tap a point to circle around it", "Drag to look around, tap where you want to go, pinch to leave the ground"]
-    : ["Drag to turn, scroll or pinch to zoom, double-click a point to circle around it", "Drag to look around, click where you want to go, scroll to leave the ground"];
+    : ["Drag to turn, scroll or pinch to zoom, double-click a point to circle around it", "Walk with W A S D and look around with the mouse, or click where you want to go. Scroll to leave the ground"];
   const known = [false, false];
   const tell = () => {
     const now = Number(mover.walking);
     if (!known[now]) hint.textContent = hands[now];
     hint.classList.toggle("gone", known[now]);
   };
+  let telling = 0; // the timer while it says what the mouse does now: walking does not take that away at once
   mover.onUse = () => {
     mark(null);
     known[Number(mover.walking)] = true;
-    hint.classList.add("gone");
+    if (!telling) hint.classList.add("gone");
+  };
+  let times = 0;
+  mover.onLook = (on) => {
+    document.body.classList.toggle("looking", on);
+    clearTimeout(telling);
+    telling = 0;
+    if (on && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // the space bar does not press "Walk" again
+    if (!on || ++times > 2) return tell();
+    hint.textContent = "The mouse looks around, W A S D walk, a click takes you to the dot. Esc gives the pointer back";
+    hint.classList.remove("gone");
+    telling = window.setTimeout(() => {
+      telling = 0;
+      hint.classList.add("gone");
+    }, 7000);
   };
 
   let opened = false; // whether the roof came off because you backed out of a room
@@ -518,7 +533,7 @@ async function start() {
     for (const [name, button] of steps) button.setAttribute("aria-pressed", String(name === step));
     $("dig-text").textContent = told(model)[step];
     for (const { part, tag } of parts) tag.lastChild!.textContent = share(part, step);
-    moved = performance.now();
+    stir();
   };
   if (model.dig) {
     for (const step of STEPS) {
@@ -612,7 +627,7 @@ async function start() {
     const current = spots.find((spot) => buttons.get(spot.id)!.getAttribute("aria-pressed") === "true");
     for (const spot of spots) buttons.get(spot.id)!.hidden = (spot.stage ?? "new") !== name;
     roomBefore = inCabin(camera.position);
-    moved = performance.now();
+    stir();
     if (!stay) return true;
     const first = spots.find((spot) => (spot.stage ?? "new") === name)!;
     const twin = spots.find((spot) => (spot.stage ?? "new") === name && spot.name === current?.name);
@@ -725,6 +740,7 @@ async function start() {
         put(far + 1.2);
       }
       mover.step(spot.setZ(standing(spot) ?? mover.ground(spot.x, spot.y) + 1.65));
+      if (!phone) mover.lookAround();
     }
     tell();
   });
@@ -754,7 +770,18 @@ async function start() {
   let checked = performance.now();
   let moved = performance.now();
   const before = new THREE.Matrix4();
+  let awake = true;
+  /** Something changes: draw at full pace for a while, also if the page was at rest. */
+  const stir = () => {
+    moved = performance.now();
+    if (awake) return;
+    awake = true;
+    checked = last = moved;
+    renderer.setAnimationLoop(draw);
+  };
+  for (const sign of ["focus", "visibilitychange", "pointerdown", "wheel", "keydown", "click", "hashchange"]) addEventListener(sign, stir, { capture: true, passive: true });
   const pivot = $("pivot");
+  const dot = $("dot");
   const draw = (now: number) => {
     // While nothing moves but the sea, a few pictures a second will do: it spares the battery.
     mover.update(Math.min(0.1, (now - checked) / 1000));
@@ -766,6 +793,10 @@ async function start() {
       const p = mover.pivot.project(camera);
       pivot.style.transform = `translate(${((p.x + 1) / 2) * canvas.clientWidth}px, ${((1 - p.y) / 2) * canvas.clientHeight}px)`;
     }
+    if (mover.looking) {
+      const { x, y } = mover.centre;
+      dot.style.transform = `translate(${x}px, ${y}px)`;
+    }
     // Whoever backs out of a room still wants to see it: the roof comes off, and goes on again when you come back in.
     const roomNow = inCabin(camera.position);
     if (!mover.flying && !mover.walking && roomNow !== roomBefore) {
@@ -775,7 +806,15 @@ async function start() {
     roomBefore = roomNow;
     const still = camera.matrixWorld.equals(before);
     if (!still) moved = now;
-    if (now - moved > 2500 && now - last < (now - moved > 40000 ? 140 : 45)) return;
+    if (now - moved > 2500) {
+      if (!document.hasFocus()) {
+        // You are in another window: the sea stands still too, and the machine rests.
+        awake = false;
+        renderer.setAnimationLoop(null);
+        return;
+      }
+      if (now - last < (now - moved > 40000 ? 140 : 45)) return;
+    }
     const busy = now - moved < 1000;
     before.copy(camera.matrixWorld);
     const seconds = Math.min(0.1, (now - last) / 1000);
@@ -863,7 +902,7 @@ async function start() {
   canvas.addEventListener("webglcontextrestored", () => {
     for (const one of lands.values()) one.high = heights(renderer, one.mesh, one.window);
     mirrorDone = false;
-    moved = performance.now();
+    stir();
   });
   // The small pictures are up. On a computer the sharp ones take their place one by one.
   const sharpen = async (names: string[]) => {
@@ -875,7 +914,7 @@ async function start() {
       maps.set(name, texture);
       old.dispose();
       if (name === "cabin-in") mirrorDone = false;
-      moved = performance.now();
+      stir();
     }
   };
   const fine = !phone && renderer.capabilities.maxTextureSize >= 8192;
@@ -889,7 +928,7 @@ async function start() {
     await renderer.compileAsync(plants, camera, scene);
     scene.add(plants);
     grown = plants;
-    moved = performance.now();
+    stir();
   };
   if (fine) await sharpen(["cabin-out", "yard-out", "above-near"]);
   if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without

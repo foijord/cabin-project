@@ -305,6 +305,23 @@ button:focus-visible {
   transition-duration: 0.06s;
 }
 
+/* where a click takes you while the mouse turns your head and there is no pointer */
+#dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(20, 32, 29, 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.looking:not(.bare) #dot { opacity: 0.9; }
+
 #labels {
   position: fixed;
   inset: 0;

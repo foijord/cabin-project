@@ -32,6 +32,10 @@ const FARTHEST = 200; // further away the edge of the model shows
 const FASTEST = 2.5;
 /** Zooming out from a flat view also lifts it, until you look this far down. */
 const RAISED = -0.4;
+/** How far you turn your head for every pixel the mouse moves with no button held. */
+const GLANCE = 0.0022;
+/** The keys you walk with. */
+const STEPS = ["w", "a", "s", "d"];
 const way = (yaw: number, pitch: number) => new THREE.Vector3(Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch));
 const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const towards = (from: THREE.Vector3, to: THREE.Vector3): Angles => {
@@ -58,6 +62,8 @@ export class Mover {
   sight: (eye: THREE.Vector3, aim: THREE.Vector3) => number = () => -Infinity;
   ahead: (from: THREE.Vector3, way: THREE.Vector3) => number | null = () => null;
   onUse: () => void = () => {};
+  /** The mouse begins to turn your head without a button held down, or stops doing so. */
+  onLook: (on: boolean) => void = () => {};
 
   private flight: Flight | null = null;
   private fingers = new Map<number, Point>();
@@ -76,6 +82,7 @@ export class Mover {
     camera.up.set(0, 0, 1);
     surface.addEventListener("pointerdown", (e) => this.down(e));
     surface.addEventListener("pointermove", (e) => this.move(e));
+    surface.addEventListener("mousemove", (e) => this.glance(e));
     for (const name of ["pointerup", "pointercancel"] as const) surface.addEventListener(name, (e) => this.up(e));
     surface.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
     surface.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -93,8 +100,10 @@ export class Mover {
       if (!/^(w|a|s|d|\+|=|-|arrowup|arrowdown|arrowleft|arrowright)$/.test(key) || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault();
       this.keys.add(key);
+      if (!e.repeat && this.walking && STEPS.includes(key)) this.lookAround();
       this.onUse();
     });
+    document.addEventListener("pointerlockchange", () => this.onLook(this.looking));
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener("blur", () => this.keys.clear());
   }
@@ -111,6 +120,29 @@ export class Mover {
 
   get flying() {
     return this.flight !== null;
+  }
+
+  /** Whether the mouse turns your head with no button held, as in a game. The pointer is gone meanwhile, and Esc brings it back. */
+  get looking() {
+    return document.pointerLockElement === this.surface;
+  }
+
+  /** Look around with the mouse from now on. */
+  lookAround() {
+    if (this.looking || !this.surface.requestPointerLock) return;
+    Promise.resolve(this.surface.requestPointerLock()).catch(() => {}); // refused: then it still works while a key to walk is down, see glance()
+  }
+
+  /** Whether a key to walk is down. */
+  private get stepping() {
+    return STEPS.some((key) => this.keys.has(key));
+  }
+
+  /** Where in the window the middle of the view is. The buttons below are not counted, so it is a little above the middle of the picture. */
+  get centre(): Point {
+    const box = this.surface.getBoundingClientRect();
+    const at = this.camera.projectionMatrix.elements;
+    return { x: box.left + ((1 - at[8]) / 2) * box.width, y: box.top + ((1 + at[9]) / 2) * box.height };
   }
 
   /** Whether you are on foot, or on your way to be. */
@@ -190,6 +222,12 @@ export class Mover {
   }
 
   private down(e: PointerEvent) {
+    if (this.looking && e.pointerType !== "touch") {
+      // With no pointer a click goes to what you look at. Not while you walk with the keys: a tap on a touchpad comes easily then.
+      if (e.button === 0 && !this.stepping) this.onTap(this.centre.x, this.centre.y, false);
+      return;
+    }
+    if (this.looking) document.exitPointerLock(); // a finger on the screen points for itself
     try {
       this.surface.setPointerCapture(e.pointerId);
     } catch {
@@ -256,6 +294,25 @@ export class Mover {
     return this.walking ? (this.camera.fov * Math.PI) / 180 / this.surface.clientHeight : -0.0052;
   }
 
+  /** Turn your head with the mouse, no button held: to the right when it goes right, and up when it goes up. */
+  private glance(e: MouseEvent) {
+    if (this.fingers.size || !this.walking || !(this.looking || this.stepping)) return;
+    const yaw = -e.movementX * GLANCE;
+    const pitch = -e.movementY * GLANCE;
+    const flight = this.flight;
+    if (flight && !flight.turned) {
+      // on the way somewhere it comes on top of how the flight turns you, so that you still land looking straight ahead
+      const up = THREE.MathUtils.clamp(flight.to.pitch + pitch, -1.35, 1.3) - flight.to.pitch;
+      for (const end of [flight.from, flight.to]) {
+        end.yaw += yaw;
+        end.pitch += up;
+      }
+      return;
+    }
+    this.spin.yaw = this.spin.pitch = 0;
+    this.apply(yaw, pitch);
+  }
+
   private turn(dx: number, dy: number) {
     this.spin.yaw = dx * this.pace;
     this.spin.pitch = dy * this.pace;
@@ -310,6 +367,7 @@ export class Mover {
   /** A pinch on a touchpad comes as a wheel with the control key. Two fingers up and down zoom, and sideways they turn; which of the two is settled when they start. */
   private wheel(e: WheelEvent) {
     e.preventDefault();
+    if (this.looking && this.stepping) return; // a second finger on the touchpad while you walk does not lift you off the ground
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     const dx = e.deltaX * unit;
     const dy = e.deltaY * unit;
@@ -323,7 +381,7 @@ export class Mover {
     this.swipe.x += Math.abs(dx);
     this.swipe.y += Math.abs(dy);
     if (!this.swipe.does) {
-      if (this.swipe.x + this.swipe.y < 5) return;
+      if (this.swipe.x + this.swipe.y < (this.looking ? 300 : 5)) return; // with one finger turning your head, a second one comes down by accident
       this.swipe.does = this.swipe.x > 1.5 * this.swipe.y ? "turn" : "zoom";
     }
     this.takeOver();
@@ -340,6 +398,7 @@ export class Mover {
   }
 
   update(seconds: number) {
+    if (this.looking && !this.walking) document.exitPointerLock(); // off the ground you need the pointer again
     const flight = this.flight;
     if (flight) {
       const { from, to, start, length, turned } = flight;
