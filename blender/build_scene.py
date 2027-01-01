@@ -1438,7 +1438,8 @@ def diggings(step=0.1):
     """The open pit: sides of newly broken rock with soil on top, crushed stone on the bottom, and a ragged edge of bare soil that lies on the ground round it."""
     x, t = np.meshgrid(np.arange(-12.8, 9.0 + step / 2, step), np.arange(-10.0, 18.0 + step / 2, step))
     px, py = new_site.world(x, t)
-    low, hard, dug = digging.pit(x, t, trenches=False), digging.rock(x, t), being_dug(x, t)
+    low, hard = digging.pit(x, t, trenches=False), digging.rock(x, t)
+    dug = np.logical_or.reduce([being_dug(x + a, t + b) for a in (-step / 2, 0, step / 2) for b in (-step / 2, 0, step / 2)])  # also between its points: the ground has others, and a hole wherever one of them is dug
     ground_ = new_site._between(near_z, nx[0, 0], ny[0, 0], CELL / 4, px, py) - new_site.FLOOR  # as it is drawn, with all its bumps
     edge = 0.34 + 0.09 * value_noise(px, py, 0.55, 51) + 0.05 * value_noise(px, py, 0.17, 52) - spread(dug, 9) * step  # the pit ends where this is 0. Never less than the 0.18 m that the hole in the ground can reach outside it
     near_ = spread(dug, 9) * step
