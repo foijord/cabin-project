@@ -51,12 +51,14 @@ def materials(Mat, boards, roofing):
 
 
 class OldCabin:
+    who = "old"  # what the names of all parts begin with
+
     def __init__(self, frame, add_mesh, tube):
         self.f, self.add_mesh, self._tube = frame, add_mesh, tube
-        self.box = lambda name, x0, x1, y0, y1, z0, z1, mat: frame.box(f"old {name}", (x0, y0, z0), (x1, y1, z1), mat)
+        self.box = lambda name, x0, x1, y0, y1, z0, z1, mat: frame.box(f"{self.who} {name}", (x0, y0, z0), (x1, y1, z1), mat)
 
     def tube(self, name, points, r, mat, sides=14):
-        self._tube(f"old {name}", [self.f(*p) for p in points], r, mat, sides)
+        self._tube(f"{self.who} {name}", [self.f(*p) for p in points], r, mat, sides)
 
     def plank(self, name, x0, x1, y0, y1, z0, z1, mat="plank", far=None):
         """A box whose grain runs along its longest side, or along the axis `far`."""
@@ -74,23 +76,24 @@ class OldCabin:
                 spot = [((u * size[short]) + 0.013 + 0.3 * normal, v * size[long] + low[long]) for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))]
                 turned = (short + 1) % 3 == long  # whether short, long and normal turn the same way as x, y and z
                 order = (0, 1, 2, 3) if turned == bool(side) else (3, 2, 1, 0)
-                self.add_mesh(f"old {name}", [self.f(*corner[n]) for n in order], [(0, 1, 2, 3)], mat, [spot[n] for n in order])
+                self.add_mesh(f"{self.who} {name}", [self.f(*corner[n]) for n in order], [(0, 1, 2, 3)], mat, [spot[n] for n in order])
 
-    def solid(self, name, ring, thick, mat, long=False):
-        """A flat piece with these corners, `thick` downward or, when it stands upright, backward. Closed all round. With `long` its grain runs along the first side."""
-        a, b, c = (self.f(*p) for p in ring[:3])
+    def solid(self, name, ring, thick, mat, long=False, f=None):
+        """A flat piece with these corners, `thick` downward or, when it stands upright, backward. Closed all round. With `long` its grain runs along the first side. `f` is for corners given in the axes of something else."""
+        f = f or self.f
+        a, b, c = (f(*p) for p in ring[:3])
         u = (b - a) / math.dist(a, b)
         n = [u[1] * (c - a)[2] - u[2] * (c - a)[1], u[2] * (c - a)[0] - u[0] * (c - a)[2], u[0] * (c - a)[1] - u[1] * (c - a)[0]]
         size = math.sqrt(sum(q * q for q in n))
         n = [q / size for q in n]
         v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
-        top = [self.f(*p) for p in ring]
+        top = [f(*p) for p in ring]
         low = [p - [q * thick for q in n] for p in top]
         flat = [(float((p - a) @ u), float((p - a) @ v)) for p in top]
         flat = [(q, p) for p, q in flat] if long else flat
         k = len(ring)
         faces = [tuple(range(k)), tuple(range(k, 2 * k))[::-1]] + [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)]
-        return self.add_mesh(f"old {name}", top + low, faces, mat, flat + flat)
+        return self.add_mesh(f"{self.who} {name}", top + low, faces, mat, flat + flat)
 
     def pane(self, side, at, a0, a1, z0, z1, glass, frame=0.055, color="white", split=(), panel=0.0):
         """A window or a glass door in a wall that looks to the sea ("y") or to the east ("x"): its frame, the glass, and a closed panel at the foot."""

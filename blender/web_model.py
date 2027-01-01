@@ -91,7 +91,7 @@ else:
     GROUPS = {"house": (parts["old"] + only_here, "old")} if args.stage == "today" else {"pit": (parts["pit"] + only_here, "pit")}
     GROUPS = {MARK + name: group for name, group in GROUPS.items()}
 SEE_THROUGH, DARK_GLASS = ("clear glass", "rail glass"), ("glass",)
-WEIGHT = {"felt": 0.45, "steel pans": 0.45, "steel trim": 0.6, "concrete": 0.5, "shingle": 0.6, "tiles": 0.6, "cut": 0.4}  # how finely some surfaces are painted, next to 1 for the rest
+WEIGHT = {"felt": 0.45, "steel pans": 0.45, "steel trim": 0.6, "concrete": 0.5, "shingle": 0.6, "tiles": 0.6, "red tiles": 0.8, "far roof": 0.3, "cut": 0.4}  # how finely some surfaces are painted, next to 1 for the rest
 
 
 def stage(version):
@@ -470,11 +470,11 @@ def halved(a):
 
 # what the page shows from close by, when the picture gets coarse: see grain.py. The number is kept with every corner.
 GRAIN = {"wood": 1, "painted": 2, "rock": 3, "gravel": 4, "cloth": 5, "felt": 6, "cast": 7, "steel": 8}  # steel pans have no grain, but the page has to know which way up they lie
-MADE_OF = {**dict.fromkeys(("old planks", "grey boards", "weathered", "deck", "terrace", "slats", "oak", "pine", "wood", "plank", "tub"), "wood"),
-           **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate", "red paint"), "painted"),
-           **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock"), "rock"), "gravel": "gravel", "steel pans": "steel", "mortar": "cast", "concrete": "cast", "fibre cement": "cast",
-           **dict.fromkeys(("sofa", "linen", "duvet", "rug", "curtain", "old curtain", "cushion"), "cloth"), **dict.fromkeys(("felt", "old felt", "shingle", "tiles"), "felt")}
-LEVEL_BOARDS = ("white boards", "slats", "white wall")  # their joints run along the first side of a surface, not up from it
+MADE_OF = {**dict.fromkeys(("old planks", "grey boards", "weathered", "deck", "terrace", "slats", "oak", "pine", "wood", "plank", "tub", "jetty boards", "dark planks", "grey steps", "step boards"), "wood"),
+           **dict.fromkeys(("black boards", "white boards", "red boards", "annex boards", "panel", "white wall", "pale boards", "laminate", "red paint", "stained boards", "slatted fence"), "painted"),
+           **dict.fromkeys(("stone", "bedrock", "shore stone", "slab stone", "granite", "flagstones", "cut rock", "laid stones"), "rock"), "gravel": "gravel", "steel pans": "steel", "mortar": "cast", "concrete": "cast", "fibre cement": "cast",
+           **dict.fromkeys(("sofa", "linen", "duvet", "rug", "curtain", "old curtain", "cushion"), "cloth"), **dict.fromkeys(("felt", "old felt", "shingle", "tiles", "red tiles", "ridge tiles"), "felt")}
+LEVEL_BOARDS = ("white boards", "slats", "white wall", "jetty boards", "step boards", "slatted fence")  # their joints run along the first side of a surface, not up from it
 
 
 def grain(mesh):

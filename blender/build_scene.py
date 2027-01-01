@@ -27,6 +27,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 import digging  # noqa: E402
 import new_cabin  # noqa: E402
+import next_door  # noqa: E402
 import old_cabin  # noqa: E402
 import outdoor  # noqa: E402
 import new_site  # noqa: E402
@@ -35,7 +36,7 @@ import trees  # noqa: E402
 
 args = argparse.ArgumentParser()
 args.add_argument("--variant", choices=["existing", "cleared", "dig", "new"], default="existing", help="as it is, without the main cabin, dug out for the new one, or with the new one")
-args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, or terrace; for the new cabin also storage, storage-inside, tank-room, tank-inside, pipes, arrival, east-side, living, rooms, rooms-east, section, plan, plan-hems and plan-storage; several with commas, and VIEW in --out")
+args.add_argument("--view", default="photo-0044", help="photo-NNNN for a camera in site.json, terrace, or next-door and next-door-air for the cabin beside ours; for the new cabin also storage, storage-inside, tank-room, tank-inside, pipes, arrival, east-side, living, rooms, rooms-east, section, plan, plan-hems and plan-storage; several with commas, and VIEW in --out")
 args.add_argument("--when", help="Norwegian summer time, such as 2024-07-21T13:20")
 args.add_argument("--out", required=True)
 args.add_argument("--save", help="also write a .blend file")
@@ -424,7 +425,7 @@ M = {
     "flags": flagstones(),
     "shore stone": shore_stone(),
 }
-for name, made in (new_cabin.materials(Mat, boards, rail_glass, srgb) | old_cabin.materials(Mat, boards, roofing)).items():
+for name, made in (new_cabin.materials(Mat, boards, rail_glass, srgb) | old_cabin.materials(Mat, boards, roofing) | next_door.materials(Mat, boards)).items():
     assert name not in M, f"two materials are called {name}"
     M[name] = made
 
@@ -1107,26 +1108,8 @@ def jetty_ring():
 
 
 def neighbour():
-    """The red-roofed cabin next door: a simple stand-in, so the site is easy to recognise."""
-    n = site["neighbour"]
-    front, back = (np.array(p) for p in n["ridge"])
-    d = unit((back - front)[:2])
-    f, deep, ridge = Frame(front, (-d[1], d[0])), float(np.linalg.norm((back - front)[:2])), front[2]
-    gable(f, "next door", ridge, (-deep, 0.0), (-3.3, ridge - 1.37), (3.3, ridge - 1.37), "tiles", "black")
-    rear = Frame(f(-0.9, 0, 0), f.x)
-    gable(rear, "next door rear", ridge - 0.3, (-deep - 4.4, -deep), (-2.9, ridge - 1.53), (2.9, ridge - 1.53), "tiles", "black")
-    rear.box("next door rear walls", (-2.5, -deep - 4.1, 2.5), (2.5, -deep, ridge - 1.48), "black boards")
-    wall = -1.5
-    f.box("next door walls", (-2.9, -deep + 0.2, 2.4), (2.9, wall, ridge - 1.29), "black boards")
-    f.panel("next door gable", [(2.9, wall + 0.02, ridge - 1.33), (-2.9, wall + 0.02, ridge - 1.33), (0, wall + 0.02, ridge - 0.12)], "glass")
-    for x0, x1 in ((-2.65, -0.3), (0.3, 2.65)):
-        f.window("y+", x0, x1, ridge - 2.93, ridge - 1.33, wall, "black")
-    for x in (0, -2.8, 2.8):
-        f.box("next door post", (x - 0.2, wall - 0.05, ridge - 3.13), (x + 0.2, wall + 0.25, ridge - 0.15 - abs(x) * 0.4), "black")
-    f.box("next door chimney", (1.5, -5.2, ridge - 1.23), (2.0, -4.7, ridge + 0.57), "black")
-    extrude("next door deck", n["deck"], 1.2, ridge - 3.08, "deck", "black boards")
-    extrude("next door shed", n["shed"], 3.0, ridge - 1.08, "black", "black boards")
-    extrude("next door jetty", n["jetty"], 0.0, 0.6, "deck", "slats")
+    """The cabin next door, its terrace, stairs and jetties, and the roofs behind it on the headland."""
+    next_door.NextDoor(Frame, add_mesh, tube, extrude).build()
 
 
 def stone_steps():
@@ -1318,14 +1301,16 @@ def build_terrain():
     green = soften(np.where(np.isfinite(seen), seen, guess), 1)
     yard = [(7.2, 7.5), (6.0, 14), (4.0, 20.5), (1.5, 23.6), (-6.5, 24.6), (-9.6, 20.2), (-12.0, 17.6), (-8.2, 12.6), (-3, 8), (3.5, -3.5), (5.5, -3)]
     lawn = inside(x, y, yard) * np.where(np.isfinite(seen), np.clip(seen * 1.6 - 0.2, 0, 1), (slope < 24) * 1.0)
-    next_door = inside(x, y, [(20, 24), (34, 14), (40, -6), (22, -7), (22, 10)]) * (slope < 20) * (height > 1.2)
-    lawn = soften(np.maximum(lawn, next_door), 1)
+    their_lawn = inside(x, y, [(20, 24), (34, 14), (40, -6), (22, -7), (22, 10)]) * (slope < 20) * (height > 1.2)
+    lawn = soften(np.maximum(lawn, their_lawn), 1)
     f = CABIN
     wall = f.local(P["FNE"])[1]
     green = np.where(inside(x, y, site["heath"]), np.clip((0.45 - patch) / 0.2, 0, 1), green)
     porch = [CABIN(*p, 0) for p in ((-2.6, -0.3), (-2.6, -5.2), (-7.0, -5.2), (-7.4, -0.3))]
-    for ring in (site["rock_face"], porch, *site["bare_rock"]):
+    for ring in (site["rock_face"], porch, *site["bare_rock"], *next_door.BARE):
         green[inside(x, y, ring)] = 0
+    for ring in next_door.GREEN:
+        green[inside(x, y, ring)] = 1
     bed = inside(x, y, site["deck_bed"])
     green[bed] = 1
     strip = [f(2.6, wall, 0), P["T0"], (2.3, 6.6), (3.6, 3.0), (5.2, -1.8), f(2.6, -9.5, 0)]  # grass right up to the east wall
@@ -1359,10 +1344,12 @@ def build_terrain():
     soft = np.maximum(fields["lawn"], fields["road"])
     bare = (1 - fields["green"]) * (1 - soft)
     known = np.clip(new_site._between(new_site.SHORE["sure"] / 250, float(new_site.SHORE["west"]), float(new_site.SHORE["south"]), float(new_site.SHORE["cell"]), nx, ny) * new_site.within_shore(nx, ny) * 1.2, 0, 1)
+    lower, measured = next_door.ground(nx, ny)
+    known = np.maximum(known, measured)
     z = z + rim * (bare * (1 - 0.85 * known) * (1 - 0.5 * fields["seabed"]) * rock_relief(nx, ny) + 0.07 * (1 - bare) * (1 - soft) * value_noise(nx, ny, 1.3, 8) + 0.012 * soft * value_noise(nx, ny, 1.7, 9))
     (cx, cy), wide, high = site["dome_top"]  # the rock behind the boathouse is rounder than the survey has it
     round_ = high * np.clip(1 - np.hypot(nx - cx, ny - cy) / wide, 0, 1)
-    lifted = new_site.corrected(nx, ny) * (1 - new_site.sure_of_shore(nx, ny)) + new_site.shore(nx, ny) + round_ * (2 - round_ / high) * np.clip(np.hypot(nx - cx, ny - cy) < wide, 0, 1)
+    lifted = new_site.corrected(nx, ny) * (1 - new_site.sure_of_shore(nx, ny)) + lower + new_site.shore(nx, ny) + round_ * (2 - round_ / high) * np.clip(np.hypot(nx - cx, ny - cy) < wide, 0, 1)
     z, flat = z + lifted, flat + lifted
     sure, grass = (new_site._between(new_site.SHORE[k] / 250, float(new_site.SHORE["west"]), float(new_site.SHORE["south"]), float(new_site.SHORE["cell"]), nx, ny) * new_site.within_shore(nx, ny) for k in ("sure", "grass"))
     for name in ("green", "lawn"):  # grass where the photos show it from close by
@@ -1409,7 +1396,7 @@ def build_terrain():
     rest = [*([] if DIG else [(terrace_ring(), DECK - 0.3, *([] if NEW else [DECK - 0.04, 2.5]))]), *by_the_annex, (site["stone_terrace"], 0.02),
             ([ANNEX(x, math.copysign(d, ANNEX.local((-21.32, 14.36))[1]), 0) for x in ANNEX_WALLS[::2] for d in ANNEX_WALLS[1::2][::1 if x < 0 else -1]], P["AWB"][2] - 0.05),
             ([P["BBE"], P["BBN"], P["BBW"], P["BBE"] + P["BBW"] - P["BBN"]], P["BBE"][2] - 0.1), ([P["JE"], P["JW"], P["JSW"], P["JSE"]], 0.25), (jetty_ring(), 0.0),
-            (site["neighbour"]["deck"], site["neighbour"]["ridge"][0][2] - 3.4), (site["neighbour"]["jetty"], 0.2)]
+            *next_door.under()]
     if NEW:
         corners = lambda box: [on_site(x, t) for x, t in ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))]
         up = FLOOR + new_site.UP
@@ -1717,7 +1704,8 @@ def look(view):
         obj.hide_render = obj not in shown
     lamp.data.angle = math.radians(0.53 if "whole" in show else 7)  # soft shadows where they fall across the rooms
     # eye, aim, lens and exposure; on the lawn at eye height, and for the new cabin in its own axes
-    lawn = {"terrace": ((1.2, 20.5, 3.6), (-5.2, 5.0, 4.1), 25), "sea": ((-15.0, 46.0, 9.0), (-6.0, 4.0, 3.6), 36), "air": ((9.0, 33.0, 21.0), (-6.5, 4.0, 2.8), 34)}
+    lawn = {"terrace": ((1.2, 20.5, 3.6), (-5.2, 5.0, 4.1), 25), "sea": ((-15.0, 46.0, 9.0), (-6.0, 4.0, 3.6), 36), "air": ((9.0, 33.0, 21.0), (-6.5, 4.0, 2.8), 34),
+            "next-door": ((3.0, 46.0, 2.4), (15.5, 18.0, 3.2), 42), "next-door-air": ((-4.0, 40.0, 13.0), (13.0, 15.5, 2.6), 42)}
     sea = CABIN.local(P["FNE"])[1] - new_cabin.WALL
     indoors = {"arrival": ((9.0, sea - 18.0, FLOOR + 3.2), (0.4, sea - 8.6, FLOOR + 1.2), 27, 0.40), "living": ((2.55, sea - 0.45, FLOOR + 1.6), (-1.3, sea - 5.6, FLOOR + 1.75), 17, 3.2),
                "pipes": ((18.0, sea + 3.5, FLOOR + 27.0), (-2.6, sea - 1.6, FLOOR), 30, 0.60), "rooms": ((3.4, sea - 20.5, FLOOR + 21.0), (-0.45, sea - 5.1, FLOOR), 40, 0.60), "rooms-east": ((12.0, sea - 8.4, FLOOR + 18.5), (0.1, sea - 5.0, FLOOR), 38, 0.60),

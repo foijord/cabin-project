@@ -137,6 +137,11 @@ def _sheet(spots):
     return q[:, :2], np.linalg.solve(full, np.concatenate([q[:, 2], np.zeros(3)]))
 
 
+def _sheet_at(spots, weights, x, y):
+    """Its height at some places."""
+    return weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots))
+
+
 # where the ground lies lower today than in 2013. The gravelled yard behind the cabin is read off an air photo from 2026, and its height is judged from the sill of the back door.
 # Under the deck the scan shows the garden terrace that was there before the deck; now the ground slopes up from the front edge to the cabin. Both are good to 0.2 or 0.3 m.
 # The lawn between the deck and the boathouse runs right up to the rock, as the photos show it: with its 0.5 m grid the scan has a slope there.
@@ -157,7 +162,7 @@ def _judged(px, py):
         if not near.any():
             continue
         x, y = px[near], py[near]
-        level = weights[-3] + weights[-2] * x + weights[-1] * y + sum(w * _bend((x - a) ** 2 + (y - b) ** 2) for w, (a, b) in zip(weights, spots)) - national(x, y)
+        level = _sheet_at(spots, weights, x, y) - national(x, y)
         out[near] = out[near] + np.clip(level - out[near], 0, side * deep_in(x, y, ring)) if up else np.minimum(out[near], level + side * beside(x, y, ring))
     return out
 
