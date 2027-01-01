@@ -219,7 +219,7 @@ export class Store {
     const texture = new THREE.Texture(await this.image(name));
     texture.colorSpace = THREE.NoColorSpace;
     texture.flipY = false;
-    texture.anisotropy = sharp;
+    texture.anisotropy = /^(far-)?trees/.test(name) ? 1 : sharp; // flat trees always face you
     if (name.includes("above-")) texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping; // the ground reaches a little further than its picture
     texture.needsUpdate = true;
     return texture;

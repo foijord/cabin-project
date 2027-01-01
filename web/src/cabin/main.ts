@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { COLORS, digging, share, STEPS, told, type Step } from "./digging";
 import { clearGlass, darkGlass, eye, ground, heaven, lookingGlass, painted, trees, type Brightness, type Shared } from "./looks";
 import { farLand, PICTURES } from "./land";
+import { Squares } from "./squares";
 import { area, inside, place, Solid, Store, within, type Axes } from "./model";
 import { Mover, type Stand } from "./mover";
 import { pipes } from "./pipes";
@@ -89,7 +90,7 @@ async function start() {
   };
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), heaven(shared));
   dome.frustumCulled = false;
-  dome.renderOrder = -2;
+  dome.renderOrder = 8; // after all that is solid
   scene.add(dome);
   uses.set("above-wide", []);
   /** The ground with its picture: near the cabin every stage has its own, further out it is the same. */
@@ -117,6 +118,7 @@ async function start() {
     out: add("cabin-out", "outside", groups.whole), in: add("cabin-in", "rooms", groups.whole),
     yard: add("yard-out", "outside", fresh), store: add("yard-in", "store", fresh), site: add("site", "outside"), place: add("place", "outside", fresh), neighbour: add("neighbour", "outside"),
   };
+  const squares = [new Squares(near, 12), new Squares(wide, 40), new Squares(solid.site, 12)]; // the meshes with most triangles
   const panes = clearGlass(shared);
   const glass: THREE.Mesh[] = [];
   const dark = darkGlass(shared);
@@ -568,6 +570,7 @@ async function start() {
     const thing = add(main, "outside", group);
     const windows = Object.keys(model.stages[name].shapes).filter(isPane).map(pane);
     group.add(close_, ...windows);
+    for (const mesh of [close_, thing]) squares.push(new Squares(mesh, 12));
     if (name === "dig") {
       digs = digging(store, model);
       digs.group.traverse((o) => o.layers.set(1));
@@ -790,6 +793,12 @@ async function start() {
   for (const sign of ["focus", "visibilitychange", "pointerdown", "wheel", "keydown", "click", "hashchange"]) addEventListener(sign, stir, { capture: true, passive: true });
   const pivot = $("pivot");
   const dot = $("dot");
+  const [view, both] = [new THREE.Frustum(), new THREE.Matrix4()];
+  /** Of the ground, near and far, only what this camera sees is drawn; without one, all of it. */
+  const look = (seer: THREE.Camera | null) => {
+    if (seer) view.setFromProjectionMatrix(both.multiplyMatrices(seer.projectionMatrix, seer.matrixWorldInverse));
+    for (const one of [...squares, far]) one.look(seer && view);
+  };
   const draw = (now: number) => {
     // While nothing moves but the sea, a few pictures a second will do: it spares the battery.
     mover.update(Math.min(0.1, (now - checked) / 1000));
@@ -840,7 +849,10 @@ async function start() {
 
     sortTrees();
     far.sort(camera, canvas.clientHeight);
-    if (indoors && !mirrorDone) reflect_();
+    if (indoors && !mirrorDone) {
+      look(null);
+      reflect_();
+    }
     if (grown) {
       const here_ = lands.get(stage)!;
       const { uniforms } = grown.material;
@@ -864,6 +876,7 @@ async function start() {
       shared.reflection.value = shared.depths.value = nothing; // they cannot be read while they are being drawn
       eye.mirror.value = 1;
       bay.visible = false;
+      look(virtual);
       renderer.setRenderTarget(reflection);
       renderer.render(scene, virtual);
       renderer.setRenderTarget(null);
@@ -872,6 +885,8 @@ async function start() {
       eye.mirror.value = 0;
       bay.visible = true;
     }
+    camera.updateMatrixWorld();
+    look(camera);
     renderer.render(scene, camera);
     describe();
     if (!labels.hidden) placeNames();
@@ -946,6 +961,7 @@ async function start() {
   if (model.plants) await dress().catch((error) => console.error(error)); // it does well enough without
   if (fine) await sharpen(["cabin-in", "place", "site", "yard-in", "trees", "neighbour", "above-wide", ...PICTURES, "horizon"]);
   document.documentElement.dataset.ready = fine ? "2" : "1";
+  await renderer.compileAsync(far.spare, camera, scene);
   // Then the other stages, so that you can go back and forth between them without waiting.
   const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};
   if (!saveData)

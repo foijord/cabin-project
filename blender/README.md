@@ -132,7 +132,7 @@ uv run --no-project --with numpy --with scipy --with rasterio --with "laspy[lazr
 
 The two islets in front of the plot follow the laser survey that the plot itself is made from, because it sees the ground under the bushes. The stones along the water, the shrubs and the pine at the left end are measured in the one photo that looks out over the bay. Straight across stands the yellow cabin from that photo, with its roofs from the surface of 2023. By 2026 a new house stood there, which the model leaves out.
 
-For the page, `far_model.py` makes all this small: fewer triangles where nobody sees it (`fewer.py`), one picture with the daylight in it, and the trees as flat pictures that turn towards you. Seen from the plot its ground lies within 0.05 degrees of the full model, about one point on the screen of a laptop (95 % of the places that lie open). `in_sight.py` works out what can show from the plot at all; the page draws the rest only when you leave it.
+For the page, `far_model.py` makes all this small: fewer triangles where nobody sees it (`fewer.py`), one picture with the daylight in it, and the trees as flat pictures that turn towards you. Seen from the plot its ground lies within 0.06 degrees of the full model, little more than one point on the screen of a laptop (95 % of the places that lie open). `in_sight.py` works out what can show from the plot at all; the page draws the rest only when you leave it.
 
 ## Walking around in it
 
@@ -140,7 +140,7 @@ For the page, `far_model.py` makes all this small: fewer triangles where nobody 
 
 Pictures get coarse when you come close. There the page lays a finer grain over them, of wood, rock, crushed stone, grass or cloth (`grain.py`), and puts up tufts of grass, bilberry and heather round your feet (`plant.py`). They take their colour and their light from the ground they stand on, and grow only where the model has lawn or heath. A phone gets fewer of them, and a slow machine does without.
 
-The sky is not a picture but a formula, which `web_pack.py` fits to Blender's sky: a compressed picture of something that smooth gets streaks. The land across the bay is made of shapes like everything else (`far_model.py`, `fewer.py` and `land.ts`): one picture holds the light on its shore and houses, two more show the rest from above, and the trees are flat pictures that turn towards you. A small picture all the way round is only there for what windows and railings mirror.
+The sky is not a picture but a formula, which `web_pack.py` fits to Blender's sky: a compressed picture of something that smooth gets streaks. The land across the bay is made of shapes like everything else (`far_model.py`, `fewer.py` and `land.ts`): one picture holds the light on its shore and houses, two more show the rest from above, and the trees are flat pictures that turn towards you. A small picture all the way round is only there for what windows and railings mirror. Of the ground, near and far, only the squares in view are drawn (`squares.ts`), and the sky and the sea come last, where nothing else is.
 
 ```sh
 blender/bake.sh ~/bake

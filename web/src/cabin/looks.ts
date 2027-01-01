@@ -115,10 +115,16 @@ vec3 apart(vec3 p) {
   float far = length(cameraPosition - p), dot_ = 0.0012 * far * far / max(abs(cameraPosition.z - p.z), 0.3);
   return 1.0 - smoothstep(0.15, 0.8, dot_ * vec3(0.55, 1.7, 4.6));
 }
-float swell(vec2 p, vec3 k) { return k.x * noise(p * 0.55 + time * vec2(0.11, 0.07)) + 0.5 * k.y * noise(p * 1.7 - time * vec2(0.19, 0.24)) + 0.22 * k.z * noise(p * 4.6 + time * vec2(0.5, -0.33)); }
+float swell(vec2 p, vec3 k) {
+  float h = k.x * noise(p * 0.55 + time * vec2(0.11, 0.07));
+  if (k.y > 0.0) h += 0.5 * k.y * noise(p * 1.7 - time * vec2(0.19, 0.24));
+  if (k.z > 0.0) h += 0.22 * k.z * noise(p * 4.6 + time * vec2(0.5, -0.33));
+  return h;
+}
 vec2 ripples(vec3 p) {
   float far = length(cameraPosition - p), e = 0.03 + far * 0.004;
   vec3 k = apart(p);
+  if (k.x <= 0.0) return vec2(0.0); // most of the sea
   float h = swell(p.xy, k);
   return vec2(swell(p.xy + vec2(e, 0.0), k) - h, swell(p.xy + vec2(0.0, e), k) - h) / e * 0.075 / (1.0 + far * 0.02);
 }
@@ -159,6 +165,11 @@ export const CUT_OUT: Partial<THREE.ShaderMaterialParameters> = {
 export const PLACE = /* glsl */ `
 varying vec3 at;
 void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+
+/** For the sky and the sea, which are drawn last: as far off as anything can be, so only where there is nothing else. */
+export const BEHIND_ALL = /* glsl */ `
+varying vec3 at;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = (projectionMatrix * viewMatrix * w).xyww; }`;
 
 export interface Shared {
   /** The finest detail of six kinds of surface, one behind the other. */
@@ -218,11 +229,13 @@ export function painted(shared: Shared, name: string, map: THREE.Texture, bright
       vec3 c = lightIn(texture2D(map, on).rgb, gain);
       if (kind == 0 && dot(along, along) > 1.0) c = steel(c, at);
       else c *= closeBy();
+      #ifndef DRY
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);
         c = mirrored(drowned(c, at), p, ripples(p));
       }
+      #endif
       gl_FragColor = give(c, 1.0);
     }`);
 }
@@ -278,12 +291,15 @@ export function ground(shared: Shared, near: THREE.Texture, nearWindow: number[]
     }
     void main() {
       vec3 c, n = normalize(facing);
+      #ifndef DRY
       if (at.z < 0.0) {
         if (mirror > 0.5) discard;
         vec3 p = surfaceAbove(at);
         vec2 tilt = ripples(p);
         c = mirrored(drowned(land(at.xy + tilt * min(-at.z, 2.5) * 0.8), at), p, tilt);
-      } else {
+      } else
+      #endif
+      {
         c = land(at.xy);
         float steep = 1.0 - smoothstep(0.42, 0.66, abs(n.z)), dots = float(textureSize(near, 0).x) * nearWindow.z; // of the picture, in a metre
         vec3 dx = dFdx(at), dy = dFdy(at);
@@ -301,7 +317,7 @@ export function heaven(shared: Shared) {
     varying vec3 way;
     void main() { way = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`, CLEAR + /* glsl */ `
     varying vec3 way;
-    void main() { vec3 d = normalize(way); gl_FragColor = give(clearSky(d, sqrt(max(asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, 0.0))), 1.0); }`, { depthWrite: false, depthTest: false });
+    void main() { vec3 d = normalize(way); gl_FragColor = give(clearSky(d, sqrt(max(asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, 0.0))), 1.0); }`, { depthWrite: false });
 }
 
 const PANE = /* glsl */ `
