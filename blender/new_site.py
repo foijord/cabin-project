@@ -192,10 +192,14 @@ def corrected(px, py):
     return np.where(found == 0, out, found)
 
 
+def sure_of_shore(px, py):
+    """From 0 to 1: how sure the photos are of the height of the shore. Where they are, nothing else is asked."""
+    return np.clip(_between(SHORE["sure"] / 250, float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py), 0, 1) * within_shore(px, py)
+
+
 def shore(px, py):
     """How much the shore lies above the national data. Its heights come from the photos, so what the data is let down by is given back there."""
-    at = float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py
-    return _between(SHORE["shift"], *at) + TOO_HIGH * np.clip(_between(SHORE["sure"] / 250, *at), 0, 1) * within_shore(px, py)
+    return _between(SHORE["shift"], float(SHORE["west"]), float(SHORE["south"]), float(SHORE["cell"]), px, py) + TOO_HIGH * sure_of_shore(px, py)
 
 
 def within_shore(px, py):

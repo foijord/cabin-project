@@ -1361,7 +1361,7 @@ def build_terrain():
     z = z + rim * (bare * (1 - 0.85 * known) * (1 - 0.5 * fields["seabed"]) * rock_relief(nx, ny) + 0.07 * (1 - bare) * (1 - soft) * value_noise(nx, ny, 1.3, 8) + 0.012 * soft * value_noise(nx, ny, 1.7, 9))
     (cx, cy), wide, high = site["dome_top"]  # the rock behind the boathouse is rounder than the survey has it
     round_ = high * np.clip(1 - np.hypot(nx - cx, ny - cy) / wide, 0, 1)
-    lifted = new_site.corrected(nx, ny) + new_site.shore(nx, ny) + round_ * (2 - round_ / high) * np.clip(np.hypot(nx - cx, ny - cy) < wide, 0, 1)
+    lifted = new_site.corrected(nx, ny) * (1 - new_site.sure_of_shore(nx, ny)) + new_site.shore(nx, ny) + round_ * (2 - round_ / high) * np.clip(np.hypot(nx - cx, ny - cy) < wide, 0, 1)
     z, flat = z + lifted, flat + lifted
     sure, grass = (new_site._between(new_site.SHORE[k] / 250, float(new_site.SHORE["west"]), float(new_site.SHORE["south"]), float(new_site.SHORE["cell"]), nx, ny) * new_site.within_shore(nx, ny) for k in ("sure", "grass"))
     for name in ("green", "lawn"):  # grass where the photos show it from close by
