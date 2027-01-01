@@ -37,8 +37,8 @@ export interface Model {
   pipes: { kind: string; thick: number; run: number[][] }[];
   tank: number[][];
   deck: [number, number][];
-  /** The roofed place outdoors, in the cabin's axes: how far its roof and its walls reach, its floor above the sea, how high it is under the eaves, and its size. */
-  place: { roof: [number, number, number, number]; walls: [number, number, number, number]; floor: number; high: number; area: number };
+  /** The roofed place outdoors, in axes of its own from its middle, across with the open side at the plus end: how far its roof and its walls reach, its floor above the sea, how high it is under the eaves, and its size. */
+  place: Axes & { roof: [number, number, number, number]; walls: [number, number, number, number]; floor: number; high: number; area: number };
   /** The floor of today's cabin and the boards of its terrace, above the sea. */
   today: { floor: number; boards: number };
   /** What the pictures of the ground cover, and a patch of bare rock in the near one: x, y and half its width. */

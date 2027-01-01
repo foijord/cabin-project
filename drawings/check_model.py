@@ -67,12 +67,12 @@ for x in (-2.5, -0.5, 0.5, 2.5):
         compare(f"roof at {x}, {t:.1f}", top - abs(x) * nc.SLOPE, nc.RIDGE - abs(x) * nc.SLOPE)
 compare("deck", height(0.0, -1.5, 0.5, deck), ns.DECK)
 place = solid(lambda name, parts: "place" in parts)
-compare("floor of the roofed place", height(-8.45, -2.1, ns.UP + 1, place), ns.UP)
+compare("floor of the roofed place", height(*ns.place_at(1.25, 0.16), ns.UP + 1, place), ns.UP)
 compare("deck by the roofed place", height(-7.3, -6.0, ns.UP + 1, place), ns.UP)
 compare("first step up to it", height(ns.CLIMB["foot"] - 0.15, -4.0, ns.DECK + 1, place), ns.DECK + ns.CLIMB_STEP)
 middle, fall = (ns.PLACE_BOX[0] + ns.PLACE_BOX[2]) / 2, np.tan(np.radians(ns.PLACE["pitch"]))
 for x in (-1.0, 1.0):
-    top = max(height(middle + x + a, -2.0 + b, ns.UP + 9, place) + abs(x + a) * fall for a in np.arange(0, 0.34, 0.04) for b in np.arange(0, 0.19, 0.02))
+    top = max(height(*ns.place_at(middle + x + a, 0.26 + b), ns.UP + 9, place) + abs(x + a) * fall for a in np.arange(0, 0.34, 0.04) for b in np.arange(0, 0.19, 0.02))
     compare(f"roof of the roofed place at {x}", top - abs(x) * fall, ns.UP + ns.PLACE_RIDGE - abs(x) * fall)
 compare("floor", min(height(x, t, 0.3, house) for x in np.arange(-HALF + 0.2, HALF, 0.3) for t in np.arange(0.2, LONG, 0.3)), 0.0)
 x0, t0, x1, t1 = ns.STORAGE

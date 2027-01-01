@@ -55,7 +55,29 @@ if _room:
     TANK = tuple(round(v + CORNER[k % 2], 3) for k, v in enumerate(_room["tank"]))
     YARD = STORAGE[2] + _room["yard"], STEPS[-1][0]  # the level ground outside its door goes so far east, and inland to the foot of the steps
 PLACE = nc.PLAN["place"]  # the roofed place outdoors, its deck, and the stairs up to it
+# The place has axes of its own, from its middle: u across, with the open side at the plus end, and v along, from the glass at one end to the stone wall at the other. It is turned
+# from the cabin so that it stands parallel to the annex. Its deck and the stairs are in the axes of the cabin.
 PLACE_BOX, PLACE_DECK = tuple(PLACE["walls"]), [tuple(p) for p in PLACE["deck"]]
+_COS, _SIN = math.cos(math.radians(PLACE["turn"])), math.sin(math.radians(PLACE["turn"]))
+
+
+def place_at(u, v):
+    """From the axes of the place to those of the cabin."""
+    return PLACE["centre"][0] + _COS * u + _SIN * v, PLACE["centre"][1] - _SIN * u + _COS * v
+
+
+def in_place(x, t):
+    """The other way round."""
+    dx, dt = np.asarray(x, float) - PLACE["centre"][0], np.asarray(t, float) - PLACE["centre"][1]
+    return _COS * dx - _SIN * dt, _SIN * dx + _COS * dt
+
+
+def by_place(x, t):
+    """How far a point is from the walls and posts of the place, 0 inside them."""
+    return away(*in_place(x, t), PLACE_BOX)
+
+
+PLACE_RING = [place_at(u, v) for u, v in ((PLACE_BOX[0], PLACE_BOX[1]), (PLACE_BOX[2], PLACE_BOX[1]), (PLACE_BOX[2], PLACE_BOX[3]), (PLACE_BOX[0], PLACE_BOX[3]))]
 ANNEX_FLOOR = float(P["AWB"][2]) + 0.24  # the floor of the annex and of its porch
 UP = round(float(P["DE"][2]) - FLOOR, 3)  # they are level with today's deck by the annex, so nobody has to take a step between the two
 PLACE_EAVE = PLACE["clear"] + PLACE["beam"] + PLACE["roof"]  # the top of its roof over the walls, and at the ridge, both over its floor
@@ -324,11 +346,14 @@ def _along_walk(x, t, old, new):
 
 
 def _by_the_place(x, t, new):
-    """Room for the roofed place, its deck and the stairs up to it. Behind its back wall is a narrow ditch in the rock; the stone wall stands right against it."""
-    x0, t0, x1, t1 = PLACE_BOX
-    new = np.minimum(new, UP - 0.20 + 9.0 * np.maximum(away(x, t, PLACE_BOX) - 0.05, 0))
-    ditch = away(x, t, (x0 - 0.45, t0, x0, t1))
-    new = np.where(x < x0, np.minimum(new, UP + 0.25 + 9.0 * ditch), new)
+    """Room for the roofed place, its deck and the stairs up to it. It stands in a cut in the slope: a ditch behind its back wall and in front of the glass leads the water off, and the stone
+    wall stands right against the rock."""
+    u, v = in_place(x, t)
+    (u0, v0, u1, v1), ditch = PLACE_BOX, PLACE["ditch"]
+    new = np.minimum(new, UP - 0.20 + 9.0 * np.maximum(away(u, v, PLACE_BOX) - 0.05, 0))
+    low = UP - ditch["deep"]
+    new = np.where(u < u0, np.minimum(new, low + 9.0 * away(u, v, (u0 - ditch["back"], v0 - ditch["glass"], u0, v1))), new)
+    new = np.where(v < v0, np.minimum(new, low + 3.0 * away(u, v, (u0 - ditch["back"], v0 - ditch["glass"], u1, v0))), new)  # not as steep, for the light
     new = np.where(t > PLACE["as_today"], np.minimum(new, UP - 0.22 + 9.0 * np.maximum(beside(x, t, PLACE_DECK) - 0.05, 0)), new)
     line = DECK + CLIMB_STEP * (1 + (CLIMB["foot"] - x) / CLIMB_TREAD)  # the front edges of the steps
     return np.minimum(new, np.minimum(line - CLIMB_STEP - 0.22, UP - 0.22) + 4 * np.maximum(away(x, t, CLIMB_BOX) - 0.05, 0))

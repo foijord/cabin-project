@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "blender"))
 import new_cabin as nc  # noqa: E402
 from digging import PIT, RING_OUT, STORE_PIT, STRIP_LOW, UNDERCUT, amounts, pipe_floor, pit, rock  # noqa: E402, F401
-from new_site import ACROSS, ARRIVAL_RISE, CLIMB, CLIMB_BOX, CLIMB_STEP, CLIMB_TREAD, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, PLACE, PLACE_BOX, PLACE_DECK, PLACE_EAVE, PLACE_RIDGE, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, UP, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
+from new_site import ACROSS, ARRIVAL_RISE, CLIMB, CLIMB_BOX, CLIMB_STEP, CLIMB_TREAD, CORNER, DECK, DECK_RING, E0, GRADE, LAWN, N0, P, PARCEL, PAVING, PLACE, PLACE_RING, by_place, place_at, PLACE_BOX, PLACE_DECK, PLACE_EAVE, PLACE_RIDGE, pump_pipe, ROOM, ROOM_DOOR, SEA_LEVEL, STEP, STORAGE, STORE, STORE_DOORS, TANK, TO_SEA, UP, WALK, WALK_BOX, YARD, away, beside, grade, own, pipes, rails, scene, site, stair, to_boundary, today, world, BANK, SURVEY  # noqa: E402, F401
 
 PLAN = nc.PLAN
 HALF, LONG, WALL, OUT, SLOPE, CEILING = nc.HALF, nc.LONG, nc.WALL, nc.OUT, nc.SLOPE, nc.CEILING
@@ -346,7 +346,7 @@ def place_edges():
             p = edge.interpolate(s)
             side = np.array([b[1] - a[1], a[0] - b[0]]) / edge.length * 0.3
             x, t = max(((p.x + side[0] * w, p.y + side[1] * w) for w in (1, -1)), key=lambda q: float(beside(*q, PLACE_DECK)))
-            if float(away(x, t, PLACE_BOX)) > 0 and min(q.distance(p) for q in safe) > 0.3 and UP - float(grade(x, t)) > 0.5:
+            if float(by_place(x, t)) > 0 and min(q.distance(p) for q in safe) > 0.3 and UP - float(grade(x, t)) > 0.5:
                 found.append(f"corner {k} to {(k + 1) % len(PLACE_DECK)}, {UP - float(grade(x, t)):.2f} m down")
                 break
     return found
@@ -452,9 +452,9 @@ def survey():
     cabin, store, deck = here(box(CABIN)), here(box(STORAGE)), here(DECK_RING)
     boat = Polygon([P["BBN"][:2], P["BBE"][:2], P["BBE"][:2] + P["BBW"][:2] - P["BBN"][:2], P["BBW"][:2]])
     sea = Polygon([*LINE, (-40, 10), (-20, 60), (30, 60)])  # the side of the building line where nothing may be built
-    place = here(box(PLACE_BOX))
+    place = here(PLACE_RING)
     over = PLACE["over"]
-    its_roof = here(box((PLACE_BOX[0] - over["west"], PLACE_BOX[1] - over["sea"], PLACE_BOX[2] + over["east"], PLACE_BOX[3] + over["hill"])))
+    its_roof = here([place_at(*q) for q in box((PLACE_BOX[0] - over["back"], PLACE_BOX[1] - over["glass"], PLACE_BOX[2] + over["open"], PLACE_BOX[3] + over["stone"]))])
     ridge, eave = P["AEA"][:2], P["ANE"][:2]  # the roof of the annex: its gable towards the decks, and how far it goes in from there
     half, far = eave - ridge, P["AW3"][:2] - ridge
     back = np.array([-half[1], half[0]]) / np.linalg.norm(half)
@@ -462,7 +462,7 @@ def survey():
     annex = Polygon([ridge - half, ridge + half, ridge + half + back, ridge - half + back])
     new = unary_union([cabin, store, deck, place])
     s = 0.1
-    xs, ts = np.meshgrid(np.arange(-12, 12, s), np.arange(-13, LONG + 7, s))
+    xs, ts = np.meshgrid(np.arange(-20, 12, s), np.arange(-13, LONG + 7, s))
     old, dug, done = today(xs, ts), pit(xs, ts), grade(xs, ts)
     kept = unary_union([boat, annex.buffer(-0.6)])
     open_pit = [Point(*world(a, b)) for a, b in zip(xs[old - dug > 0.05][::3], ts[old - dug > 0.05][::3])]
@@ -471,7 +471,7 @@ def survey():
     x0, t0, x1, t1 = PLACE_BOX
     rim = [(x0 - 0.2, t) for t in np.arange(t0, t1, 0.1)] + [(x1 + 0.2, t) for t in np.arange(t0, t1, 0.1)] + [(x, t0 - 0.2) for x in np.arange(x0, x1, 0.1)] + [(x, t1 + 0.2) for x in np.arange(x0, x1, 0.1)]
     return {
-        "place to boundary": parcel.exterior.distance(place), "place to building line": line.distance(place), "place to annex": annex.distance(its_roof), "place over average ground": UP - float(np.mean(grade(*np.array(rim).T))),
+        "place to boundary": parcel.exterior.distance(place), "place to building line": line.distance(place), "place to annex": annex.distance(its_roof), "place over average ground": UP - float(np.mean(grade(*place_at(*np.array(rim).T)))),
         "cabin to boundary": parcel.exterior.distance(cabin), "deck to boundary": parcel.exterior.distance(deck), "cabin to building line": line.distance(cabin),
         "storage to building line": line.distance(store), "deck to building line": line.distance(deck), "storage to boathouse": boat.distance(store), "inside the plot": parcel.contains(new), "over the building line": sea.intersection(new).area,
         "dug m3": float(np.sum(old - dug) * s * s), "dug outside the plot m2": float(np.sum((old - dug)[::5, ::5][outside] > 0.05) * (5 * s) ** 2), "deepest dig": float(np.max(old - dug)), "digging to what stays": min(kept.distance(q) for q in open_pit), "refill under the floor m3": float(np.sum((pit(xs, ts, False) - dug)[(away(xs, ts, CABIN) == 0) & (away(xs, ts, STORAGE) > 0)]) * s * s), "ground lowered m3": float(np.sum(np.maximum(old - done, 0)) * s * s), "bank area m2": float(np.sum(np.hypot(1, np.hypot(*np.gradient(done, s)))[slope]) * s * s), "move for a slope of 1:1.5": move_for(1.5)} | bank()

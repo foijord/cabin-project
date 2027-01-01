@@ -1011,11 +1011,14 @@ def outdoors():
         tub_stair()
 
 
+PLACE_FRAME = Frame(on_site(*new_site.place_at(0, 0)), np.subtract(on_site(*new_site.place_at(1, 0)), on_site(*new_site.place_at(0, 0))))  # the axes of the roofed place, from its middle; y is the other way than its v
+
+
 def outdoor_place():
-    """The roofed place by the annex, the deck round it, and the stairs up to it from the deck of the cabin. Where the hot tub stands today."""
+    """The roofed place, the deck between it, the annex and the sea, and the stairs up to that from the deck of the cabin."""
     up, plan, step = FLOOR + new_site.UP, new_site.PLACE, new_site.CLIMB_STEP
     extrude("place deck", [on_site(*p) for p in new_site.PLACE_DECK], up - 0.45, up, "terrace", "slats", along=CABIN.x[:2], closed=True)
-    outdoor.Outdoor(CABIN, SEA, up, (add_mesh, gable, tube)).build()
+    outdoor.Outdoor(PLACE_FRAME, 0.0, up, (add_mesh, gable, tube)).build()
     line = [on_site(*p) for p in plan["rails"]]
     for a, b in zip(line, line[1:]):
         Frame(a, b - a).box("place cap", (0, -0.07, up), (float(np.linalg.norm((b - a)[:2])), 0.07, up + 0.05), "white")
@@ -1279,10 +1282,10 @@ def in_the_way(x, y, room=0.5):
     middle, _, out, risers, *_ = new_site.stair()
     x, t = (float(v) for v in new_site.own(x, y))
     foot = (middle + out * 0.28 * (risers - 1), middle)
-    boxes = [new_site.CABIN, new_site.STORAGE, new_site.WALK_BOX, new_site.PLACE_BOX, new_site.CLIMB_BOX, *new_cabin.PLAN["paving"], *yard_paving()]
+    boxes = [new_site.CABIN, new_site.STORAGE, new_site.WALK_BOX, new_site.CLIMB_BOX, *new_cabin.PLAN["paving"], *yard_paving()]
     a, b = (np.array(p, float) for p in foot)
     near_stair = float(np.hypot(*((x, t) - a - np.clip(((x, t) - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0, 1) * (b - a))))
-    return abs(float(changed_ground(*new_site.world(x, t)))) > 0.10 or min(float(new_site.beside(x, t, ring)) for ring in (new_site.DECK_RING, new_site.PLACE_DECK)) < room or min(float(new_site.away(x, t, b)) for b in boxes) < room or near_stair < room + 0.3
+    return abs(float(changed_ground(*new_site.world(x, t)))) > 0.10 or min(float(new_site.beside(x, t, ring)) for ring in (new_site.DECK_RING, new_site.PLACE_DECK, new_site.PLACE_RING)) < room or min(float(new_site.away(x, t, b)) for b in boxes) < room or near_stair < room + 0.3
 
 
 def build_terrain():
@@ -1402,7 +1405,7 @@ def build_terrain():
     if NEW:
         corners = lambda box: [on_site(x, t) for x, t in ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))]
         up = FLOOR + new_site.UP
-        rest += [([on_site(*p) for p in new_site.PLACE_DECK], up - 0.16, up - 0.04, 9.0), (corners(new_site.PLACE_BOX), up - 0.17), (corners(new_site.CLIMB_BOX), FLOOR + 1)]
+        rest += [([on_site(*p) for p in new_site.PLACE_DECK], up - 0.16, up - 0.04, 9.0), ([on_site(*p) for p in new_site.PLACE_RING], up - 0.17), (corners(new_site.CLIMB_BOX), FLOOR + 1)]
         rest += [([f(x, y, 0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], FLOOR - 0.33) for x0, y0, x1, y1 in PAVING]
         x0, t0, x1, t1 = new_cabin.STORAGE["walls"]
         rest += [([EDGE(x, y, 0) for x, y in ((x0 + 0.02, -t1 + 0.02), (x1 - 0.02, -t1 + 0.02), (x1 - 0.02, -t0), (x0 + 0.02, -t0))], STORE - 0.3)]
@@ -1436,7 +1439,7 @@ def being_dug(x, t):
 
 def diggings(step=0.1):
     """The open pit: sides of newly broken rock with soil on top, crushed stone on the bottom, and a ragged edge of bare soil that lies on the ground round it."""
-    x, t = np.meshgrid(np.arange(-12.8, 9.0 + step / 2, step), np.arange(-10.0, 18.0 + step / 2, step))
+    x, t = np.meshgrid(np.arange(-19.6, 9.0 + step / 2, step), np.arange(-10.0, 18.0 + step / 2, step))
     px, py = new_site.world(x, t)
     low, hard = digging.pit(x, t, trenches=False), digging.rock(x, t)
     dug = np.logical_or.reduce([being_dug(x + a, t + b) for a in (-step / 2, 0, step / 2) for b in (-step / 2, 0, step / 2)])  # also between its points: the ground has others, and a hole wherever one of them is dug
@@ -1675,13 +1678,15 @@ def look(view):
     sea = CABIN.local(P["FNE"])[1] - new_cabin.WALL
     indoors = {"arrival": ((9.0, sea - 18.0, FLOOR + 3.2), (0.4, sea - 8.6, FLOOR + 1.2), 27, 0.40), "living": ((2.55, sea - 0.45, FLOOR + 1.6), (-1.3, sea - 5.6, FLOOR + 1.75), 17, 3.2),
                "pipes": ((18.0, sea + 3.5, FLOOR + 27.0), (-2.6, sea - 1.6, FLOOR), 30, 0.60), "rooms": ((3.4, sea - 20.5, FLOOR + 21.0), (-0.45, sea - 5.1, FLOOR), 40, 0.60), "rooms-east": ((12.0, sea - 8.4, FLOOR + 18.5), (0.1, sea - 5.0, FLOOR), 38, 0.60),
-               "place": ((-6.1, sea + 6.6, FLOOR + 2.75), (-9.9, sea + 1.9, FLOOR + 1.9), 21, 0.55), "place-inside": ((-10.8, sea + 1.45, FLOOR + 2.35), (-7.2, sea + 4.2, FLOOR + 1.75), 17, 1.1),
-               "place-fire": ((-8.35, sea + 4.1, FLOOR + 2.5), (-10.0, sea + 0.5, FLOOR + 1.75), 19, 1.2), "place-air": ((1.5, sea + 16.0, FLOOR + 10.5), (-7.6, sea + 1.8, FLOOR + 0.6), 33, 0.45), "roof": ((12.5, sea + 9.0, FLOOR + 9.5), (0.5, sea - 3.0, FLOOR + 2.5), 32, 0.45),
+               "place-air": ((-1.5, sea + 17.0, FLOOR + 11.5), (-10.6, sea + 2.6, FLOOR + 0.8), 31, 0.45), "roof": ((12.5, sea + 9.0, FLOOR + 9.5), (0.5, sea - 3.0, FLOOR + 2.5), 32, 0.45),
                "east-side": ((4.75, sea - 4.9, FLOOR + 1.55), (4.35, sea + 4.4, FLOOR - 1.75), 24, 0.6)}
     under = {"storage": ((8.6, 6.6, STORE + 1.7), (4.4, -0.3, STORE + 1.8), 21, 0.6), "storage-inside": ((1.45, -0.62, STORE + 1.55), (5.3, -4.4, STORE + 0.9), 15, 1.9),
              "tank-room": ((11.9, -0.35, STORE + 1.85), (8.15, -1.5, STORE + 0.95), 21, 0.6), "tank-inside": ((8.05, -0.62, STORE + 1.55), (6.5, -2.2, STORE + 0.85), 15, 2.2)} if NEW else {}  # in the axes of the deck's front edge
     boards = P["DE"][2]  # the deck by the annex; these two in the axes of the annex: from that deck, and along the line of sight of the photo its front was measured in
     entry = {"annex": ((0.55, -3.5, boards + 1.62) if NEW else (-0.35, -5.6, boards + 2.05), (-0.05, 1.2, boards + 1.05), 18 if NEW else 23, 0.55), "annex-far": ((-8.56, -26.04, 10.82), (0.2, 0.4, boards + 1.15), 125, 0.55)}
+    seat = FLOOR + new_site.UP  # the floor of the roofed place; these in its own axes
+    outside = {"place": ((5.2, 3.9, seat + 1.75), (-0.3, -0.5, seat + 1.0), 21, 0.55), "place-inside": ((-1.1, -0.85, seat + 1.3), (3.0, 0.9, seat + 0.95), 17, 1.1),
+               "place-fire": ((1.35, 1.84, seat + 1.55), (-0.3, -1.76, seat + 0.8), 19, 1.2)}
     if view == "section":  # from the east, with the sea to the right; what is nearer than the slice is left out
         x, y0, z0, y1, z1 = new_cabin.SECTION
         wide, tall = y1 - y0, z1 - z0
@@ -1694,8 +1699,8 @@ def look(view):
         lens.type, lens.ortho_scale, scene.view_settings.exposure = "ORTHO", max(wide, tall), 0.65
         camera.location = CABIN((x0 + x1) / 2, (y0 + y1) / 2, FLOOR + 40)
         camera.rotation_euler = (0, 0, math.atan2(CABIN.x[1], CABIN.x[0]))
-    elif view in lawn or view in indoors or view in under or view in entry:
-        place, spot = next((axes, spots[view]) for axes, spots in ((lambda *at: at, lawn), (CABIN, indoors), (EDGE, under), (ANNEX, entry)) if view in spots)
+    elif view in lawn or view in indoors or view in under or view in entry or view in outside:
+        place, spot = next((axes, spots[view]) for axes, spots in ((lambda *at: at, lawn), (CABIN, indoors), (EDGE, under), (ANNEX, entry), (PLACE_FRAME, outside)) if view in spots)
         eye, aim, lens.lens = Vector(place(*spot[0])), Vector(place(*spot[1])), spot[2]
         scene.view_settings.exposure = spot[3] if len(spot) > 3 else 0.40
         if "rooms" in show:

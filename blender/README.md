@@ -70,7 +70,7 @@ Boats, furniture and everything else that comes and goes is left out. The next b
 
 - `new_cabin.json` holds the rooms, walls, doors, windows, furniture, roof, deck, storage, the path and the steps on the east side, and the slope behind the cabin. Change it there, and the model, the floor plan and the [drawings](../drawings/README.md) follow.
 - `new_cabin.py` builds the cabin from that file. What is listed under `decor` there, such as lamps, coats and firewood, is only in the 3D model: it makes the rooms look lived in and their size easy to judge. The garden table and the grill are the ones on today's terrace, and the table stands where it stands now.
-- `outdoor.py` builds the roofed place outdoors by the annex, with its fireplace, from `place` in the same file. It stands where the hot tub is today, level with the deck by the annex.
+- `outdoor.py` builds the roofed place outdoors by the annex, with its fireplace, from `place` in the same file. It stands parallel to the annex, in a cut in the slope behind the hot tub of today, level with the deck by the annex, and has axes of its own (`place_at()` and `in_place()` in `new_site.py`).
 - `new_site.py` places the cabin on the plot, and works out the ground, the decks and the pipes round it.
 - `digging.py` works out what has to be dug and blasted for it: see [The groundwork](#the-groundwork).
 - `ground.py` puts a survey of the plot in place of the national ground data. See [Better ground](../drawings/README.md#better-ground).

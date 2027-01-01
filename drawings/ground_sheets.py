@@ -160,11 +160,10 @@ def situation(book):
         v.shape(part.exterior.coords[:-1], "gone", None)
     v.shape(boat.exterior.coords[:-1], "edge", "#e7c9c9")
     v.shape(annex.exterior.coords[:-1], "edge", "roof")
-    x0, t0, x1, t1 = d.PLACE_BOX
     v.shape(W(d.PLACE_DECK), "thin", "deck")
     a, b, c, e = d.CLIMB_BOX
     v.shape(W([(a, b), (c, b), (c, e), (a, e)]), "thin", "white")
-    v.shape(W([(x0, t0), (x1, t0), (x1, t1), (x0, t1)]), "edge", "#c9d3dc")
+    v.shape(W(d.PLACE_RING), "edge", "#c9d3dc")
     for ring in PAVED:
         v.shape(W(ring), "thin", "tile")
     v.shape(W(d.DECK_RING), "edge", "deck")
